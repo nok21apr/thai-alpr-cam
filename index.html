@@ -1375,6 +1375,11 @@
         <button type="button" id="btn-test-sheets" class="btn">ส่งข้อมูลทดสอบ</button>
       </div>
 
+      <label class="toggle-row">
+        <span>ซิงก์การลบรายการไป Google Sheet อัตโนมัติ</span>
+        <input type="checkbox" id="cfg-sync-delete" checked />
+      </label>
+
       <!-- Cooldown & Scan Interval -->
       <div class="field-block">
         <label for="cfg-cooldown" class="field-label">
@@ -1448,14 +1453,15 @@
   <div id="modal-clear" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-title" hidden>
     <div class="modal-box">
       <div class="section-head">
-        <h3 id="clear-title">ยืนยันการล้างประวัติทั้งหมด</h3>
+        <h3 id="clear-title">เลือกขอบเขตการล้างข้อมูล</h3>
       </div>
       <p style="margin:0 0 16px; color:var(--text-secondary); font-size:0.92rem;">
-        คุณต้องการลบรายการบันทึกป้ายทะเบียนทั้งหมดออกจากอุปกรณ์นี้ใช่หรือไม่? (ข้อมูลที่ส่งเข้า Google Sheets ไปแล้วจะยังคงอยู่)
+        คุณต้องการล้างข้อมูลทั้งหมดเฉพาะบนหน้าเว็บนี้ หรือล้างข้อมูลใน <strong>Google Sheet</strong> ไปพร้อมกันด้วย?
       </p>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-        <button type="button" id="btn-clear-cancel" class="btn">ยกเลิก</button>
-        <button type="button" id="btn-clear-confirm" class="btn btn-danger">ยืนยันล้างทั้งหมด</button>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button type="button" id="btn-clear-both" class="btn btn-danger">ล้างทั้งหน้าเว็บและ Google Sheet</button>
+        <button type="button" id="btn-clear-local-only" class="btn">ล้างเฉพาะบนหน้าเว็บ (เก็บใน Sheet ไว้)</button>
+        <button type="button" id="btn-clear-cancel" class="btn" style="background:transparent;">ยกเลิก</button>
       </div>
     </div>
   </div>
@@ -1610,6 +1616,7 @@
       const state = {
         webhookUrl: "",
         rememberUrl: true,
+        autoSyncDelete: true,
         cooldownSec: 30,
         intervalSec: 1.5,
         motionThresholdPct: 4,
@@ -1635,7 +1642,8 @@
         deferredInstallPrompt: null,
         simIdx: 0,
         lastDeletedBackup: null,
-        undoTimeout: null
+        undoTimeout: null,
+        pendingDeleteCommitTimer: null
       };
 
       const DEMO_PLATES = [
@@ -1708,6 +1716,7 @@
 
         cfgWebhook: document.getElementById("cfg-webhook"),
         cfgRemember: document.getElementById("cfg-remember"),
+        cfgSyncDelete: document.getElementById("cfg-sync-delete"),
         cfgCooldown: document.getElementById("cfg-cooldown"),
         lblCooldownVal: document.getElementById("lbl-cooldown-val"),
         cfgInterval: document.getElementById("cfg-interval"),
@@ -1729,7 +1738,8 @@
 
         modalClear: document.getElementById("modal-clear"),
         btnClearCancel: document.getElementById("btn-clear-cancel"),
-        btnClearConfirm: document.getElementById("btn-clear-confirm"),
+        btnClearBoth: document.getElementById("btn-clear-both"),
+        btnClearLocalOnly: document.getElementById("btn-clear-local-only"),
 
         modalPwa: document.getElementById("modal-pwa"),
         btnPwaClose: document.getElementById("btn-pwa-close"),
@@ -1817,6 +1827,7 @@
           const rawCfg = localStorage.getItem(KEYS.SETTINGS);
           if (rawCfg) {
             const c = JSON.parse(rawCfg);
+            state.autoSyncDelete = c.autoSyncDelete !== false;
             state.cooldownSec = Number(c.cooldownSec) || 30;
             state.intervalSec = Number(c.intervalSec) || 1.5;
             state.motionThresholdPct = Number(c.motionThresholdPct) || 4;
@@ -1842,6 +1853,7 @@
       }
 
       function syncSettingsUI() {
+        el.cfgSyncDelete.checked = state.autoSyncDelete;
         el.cfgCooldown.value = state.cooldownSec;
         el.lblCooldownVal.textContent = `${state.cooldownSec} วินาที`;
         el.cfgInterval.value = state.intervalSec;
@@ -1871,43 +1883,43 @@
       }
 
       /* ========================================================================
-         6. SCREEN WAKE LOCK API
+         9. GOOGLE SHEETS TWO-WAY SYNC (APPEND, DELETE ROW, CLEAR ALL)
          ======================================================================== */
-      async function enableWakeLock() {
-        if (!("wakeLock" in navigator)) {
-          el.pillWakeLock.className = "pill is-warn";
-          el.lblWakeLock.textContent = "ไม่รองรับ WakeLock";
-          return;
-        }
+      async function sendSheetAction(payloadObj) {
+        if (!state.webhookUrl) return { ok: false, reason: "no_url" };
+
         try {
-          if (state.wakeLock) return;
-          state.wakeLock = await navigator.wakeLock.request("screen");
-          el.pillWakeLock.className = "pill is-ok";
-          el.lblWakeLock.textContent = "จอเปิดตลอดเวลา: เปิด";
-          state.wakeLock.addEventListener("release", () => {
-            state.wakeLock = null;
-            if (!state.isScanning) {
-              el.pillWakeLock.className = "pill";
-              el.lblWakeLock.textContent = "จอเปิดตลอดเวลา";
-            }
+          const res = await fetch(state.webhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payloadObj)
           });
-        } catch (_) {
-          el.pillWakeLock.className = "pill is-warn";
-          el.lblWakeLock.textContent = "รอสิทธิ์ WakeLock";
-        }
-      }
-
-      async function disableWakeLock() {
-        if (state.wakeLock) {
+          if (!res.ok) return { ok: false, reason: "http_error" };
+          const text = await res.text();
           try {
-            await state.wakeLock.release();
-          } catch (_) {}
-          state.wakeLock = null;
+            const parsed = JSON.parse(text);
+            return { ok: parsed.status === "success", data: parsed };
+          } catch (_) {
+            return { ok: true };
+          }
+        } catch (_) {
+          return { ok: false, reason: "network_error" };
         }
-        el.pillWakeLock.className = "pill";
-        el.lblWakeLock.textContent = "จอเปิดตลอดเวลา";
       }
 
+      async function syncRecordToSheets(rec) {
+        if (!state.webhookUrl) return "local";
+        const result = await sendSheetAction({
+          action: "append",
+          timestamp: rec.timestamp,
+          plate: rec.plate,
+          confidence: `${rec.confidence.toFixed(1)}%`,
+          source: rec.source || "Web App"
+        });
+        return result.ok ? "synced" : "error";
+      }
+
+      async function registerPlate(plate, confidence, skipCooldown = false, source = "Web App") {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && state.isScanning) {
           enableWakeLock();
@@ -1915,15 +1927,67 @@
       });
 
       /* ========================================================================
-         7. TESSERACT.JS OCR ENGINE
+         10. ROCK-SOLID ROW DELETION WITH UNDO & GOOGLE SHEETS SYNC
          ======================================================================== */
-      async function initOcr() {
-        try {
-          let wait = 0;
-          while (typeof window.Tesseract === "undefined" && wait < 40) {
-            await new Promise((r) => setTimeout(r, 200));
-            wait++;
+      function flushPendingSheetDelete() {
+        if (!state.lastDeletedBackup) return;
+        const { item } = state.lastDeletedBackup;
+        state.lastDeletedBackup = null;
+
+        if (state.autoSyncDelete && state.webhookUrl && item.syncStatus === "synced") {
+          sendSheetAction({
+            action: "delete",
+            timestamp: item.timestamp,
+            plate: item.plate
+          }).then((res) => {
+            if (res.ok) {
+              showToast(`ลบทะเบียน ${item.plate} ออกจาก Google Sheet แล้ว`);
+            }
+          });
+        }
+      }
+
+      function deleteRowById(targetId) {
+        // หากมีรายการก่อนหน้าที่รอครบกำหนดลบ ให้ส่งคำสั่งลบรายการก่อนหน้าทันที
+        if (state.pendingDeleteCommitTimer) {
+          clearTimeout(state.pendingDeleteCommitTimer);
+          state.pendingDeleteCommitTimer = null;
+          flushPendingSheetDelete();
+        }
+
+        const normalizedId = String(targetId);
+        const index = state.logs.findIndex((item) => String(item.id) === normalizedId);
+        if (index === -1) return;
+
+        const [removedItem] = state.logs.splice(index, 1);
+        state.lastDeletedBackup = { item: removedItem, index };
+        saveLogs();
+        renderAll();
+
+        const willSyncDelete = state.autoSyncDelete && state.webhookUrl && removedItem.syncStatus === "synced";
+        const msg = willSyncDelete
+          ? `ลบ ${removedItem.plate} แล้ว (จะลบใน Google Sheet ใน 5 วิ)`
+          : `ลบรายการทะเบียน ${removedItem.plate} แล้ว`;
+
+        showToast(msg, () => {
+          if (state.pendingDeleteCommitTimer) {
+            clearTimeout(state.pendingDeleteCommitTimer);
+            state.pendingDeleteCommitTimer = null;
           }
+          if (!state.lastDeletedBackup) return;
+          const { item, index: restoreIdx } = state.lastDeletedBackup;
+          state.logs.splice(Math.min(restoreIdx, state.logs.length), 0, item);
+          state.lastDeletedBackup = null;
+          saveLogs();
+          renderAll();
+          showToast(`กู้คืนรายการทะเบียน ${item.plate} เรียบร้อยแล้ว`);
+        });
+
+        state.pendingDeleteCommitTimer = setTimeout(() => {
+          state.pendingDeleteCommitTimer = null;
+          flushPendingSheetDelete();
+        }, 5200);
+      }
           if (typeof window.Tesseract === "undefined") {
             throw new Error("Tesseract script timeout");
           }
@@ -2477,6 +2541,7 @@
           const url = el.cfgWebhook.value.trim();
           state.webhookUrl = url;
           state.rememberUrl = el.cfgRemember.checked;
+          state.autoSyncDelete = el.cfgSyncDelete.checked;
           state.cooldownSec = Number(el.cfgCooldown.value) || 30;
           state.intervalSec = Number(el.cfgInterval.value) || 1.5;
           state.motionThresholdPct = Number(el.cfgMotion.value) || 4;
@@ -2494,6 +2559,7 @@
             localStorage.setItem(
               KEYS.SETTINGS,
               JSON.stringify({
+                autoSyncDelete: state.autoSyncDelete,
                 cooldownSec: state.cooldownSec,
                 intervalSec: state.intervalSec,
                 motionThresholdPct: state.motionThresholdPct,
@@ -2624,29 +2690,51 @@
         // Export & Clear All Modal Actions
         el.btnExportCsv.addEventListener("click", exportCsv);
         el.btnClearAll.addEventListener("click", () => {
-          if (state.logs.length === 0) {
+          if (state.logs.length === 0 && !state.webhookUrl) {
             showToast("ไม่มีรายการให้ล้าง");
             return;
           }
+          el.btnClearBoth.disabled = !state.webhookUrl;
+          el.btnClearBoth.textContent = state.webhookUrl
+            ? "ล้างทั้งหน้าเว็บและ Google Sheet"
+            : "ล้างทั้งหน้าเว็บและ Google Sheet (ยังไม่ได้ใส่ URL)";
           el.modalClear.hidden = false;
         });
+
         el.btnClearCancel.addEventListener("click", () => (el.modalClear.hidden = true));
-        el.btnClearConfirm.addEventListener("click", () => {
+
+        el.btnClearLocalOnly.addEventListener("click", () => {
           el.modalClear.hidden = true;
           state.logs = [];
           state.recentPlates.clear();
           saveLogs();
           renderAll();
-          showToast("ล้างประวัติทั้งหมดเรียบร้อยแล้ว");
+          showToast("ล้างข้อมูลเฉพาะบนหน้าเว็บเรียบร้อยแล้ว (ข้อมูลใน Google Sheet ยังอยู่)");
         });
 
-        // Escape Key closes active overlays
-        document.addEventListener("keydown", (e) => {
-          if (e.key === "Escape") {
-            closeSettingsDrawer();
-            closeEditModal();
-            el.modalClear.hidden = true;
-            el.modalPwa.hidden = true;
+        el.btnClearBoth.addEventListener("click", async () => {
+          if (!state.webhookUrl) {
+            showToast("กรุณาใส่ Google Apps Script URL ในตั้งค่าก่อน");
+            return;
+          }
+          el.btnClearBoth.disabled = true;
+          el.btnClearBoth.textContent = "กำลังล้างข้อมูลใน Google Sheet...";
+
+          const res = await sendSheetAction({ action: "clear" });
+
+          el.btnClearBoth.disabled = false;
+          el.btnClearBoth.textContent = "ล้างทั้งหน้าเว็บและ Google Sheet";
+          el.modalClear.hidden = true;
+
+          state.logs = [];
+          state.recentPlates.clear();
+          saveLogs();
+          renderAll();
+
+          if (res.ok) {
+            showToast("ล้างข้อมูลทั้งหน้าเว็บและ Google Sheet เรียบร้อยแล้ว");
+          } else {
+            showToast("ล้างหน้าเว็บแล้ว แต่ส่งคำสั่งล้าง Google Sheet ไม่สำเร็จ (ตรวจสอบว่า Deploy Apps Script เวอร์ชันใหม่แล้ว)");
           }
         });
 
