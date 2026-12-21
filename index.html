@@ -1883,43 +1883,39 @@
       }
 
       /* ========================================================================
-         9. GOOGLE SHEETS TWO-WAY SYNC (APPEND, DELETE ROW, CLEAR ALL)
+         6. SCREEN WAKE LOCK API (KEEP SCREEN ON 24/7)
          ======================================================================== */
-      async function sendSheetAction(payloadObj) {
-        if (!state.webhookUrl) return { ok: false, reason: "no_url" };
-
+      async function enableWakeLock() {
+        if (!("wakeLock" in navigator)) {
+          el.pillWakeLock.className = "pill is-warn";
+          el.lblWakeLock.textContent = "ไม่รองรับ WakeLock";
+          return;
+        }
         try {
-          const res = await fetch(state.webhookUrl, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify(payloadObj)
+          state.wakeLock = await navigator.wakeLock.request("screen");
+          el.pillWakeLock.className = "pill is-ok";
+          el.lblWakeLock.textContent = "จอเปิดตลอดเวลา: ทำงาน";
+          state.wakeLock.addEventListener("release", () => {
+            if (!state.isScanning) {
+              el.pillWakeLock.className = "pill";
+              el.lblWakeLock.textContent = "จอเปิดตลอดเวลา";
+            }
           });
-          if (!res.ok) return { ok: false, reason: "http_error" };
-          const text = await res.text();
-          try {
-            const parsed = JSON.parse(text);
-            return { ok: parsed.status === "success", data: parsed };
-          } catch (_) {
-            return { ok: true };
-          }
         } catch (_) {
-          return { ok: false, reason: "network_error" };
+          el.pillWakeLock.className = "pill is-warn";
+          el.lblWakeLock.textContent = "จอเปิดตลอดเวลา: รอสิทธิ์";
         }
       }
 
-      async function syncRecordToSheets(rec) {
-        if (!state.webhookUrl) return "local";
-        const result = await sendSheetAction({
-          action: "append",
-          timestamp: rec.timestamp,
-          plate: rec.plate,
-          confidence: `${rec.confidence.toFixed(1)}%`,
-          source: rec.source || "Web App"
-        });
-        return result.ok ? "synced" : "error";
+      function disableWakeLock() {
+        if (state.wakeLock) {
+          state.wakeLock.release().catch(() => {});
+          state.wakeLock = null;
+        }
+        el.pillWakeLock.className = "pill";
+        el.lblWakeLock.textContent = "จอเปิดตลอดเวลา";
       }
 
-      async function registerPlate(plate, confidence, skipCooldown = false, source = "Web App") {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && state.isScanning) {
           enableWakeLock();
@@ -1927,67 +1923,15 @@
       });
 
       /* ========================================================================
-         10. ROCK-SOLID ROW DELETION WITH UNDO & GOOGLE SHEETS SYNC
+         7. TESSERACT.JS THAI + ENGLISH OCR WORKER
          ======================================================================== */
-      function flushPendingSheetDelete() {
-        if (!state.lastDeletedBackup) return;
-        const { item } = state.lastDeletedBackup;
-        state.lastDeletedBackup = null;
-
-        if (state.autoSyncDelete && state.webhookUrl && item.syncStatus === "synced") {
-          sendSheetAction({
-            action: "delete",
-            timestamp: item.timestamp,
-            plate: item.plate
-          }).then((res) => {
-            if (res.ok) {
-              showToast(`ลบทะเบียน ${item.plate} ออกจาก Google Sheet แล้ว`);
-            }
-          });
-        }
-      }
-
-      function deleteRowById(targetId) {
-        // หากมีรายการก่อนหน้าที่รอครบกำหนดลบ ให้ส่งคำสั่งลบรายการก่อนหน้าทันที
-        if (state.pendingDeleteCommitTimer) {
-          clearTimeout(state.pendingDeleteCommitTimer);
-          state.pendingDeleteCommitTimer = null;
-          flushPendingSheetDelete();
-        }
-
-        const normalizedId = String(targetId);
-        const index = state.logs.findIndex((item) => String(item.id) === normalizedId);
-        if (index === -1) return;
-
-        const [removedItem] = state.logs.splice(index, 1);
-        state.lastDeletedBackup = { item: removedItem, index };
-        saveLogs();
-        renderAll();
-
-        const willSyncDelete = state.autoSyncDelete && state.webhookUrl && removedItem.syncStatus === "synced";
-        const msg = willSyncDelete
-          ? `ลบ ${removedItem.plate} แล้ว (จะลบใน Google Sheet ใน 5 วิ)`
-          : `ลบรายการทะเบียน ${removedItem.plate} แล้ว`;
-
-        showToast(msg, () => {
-          if (state.pendingDeleteCommitTimer) {
-            clearTimeout(state.pendingDeleteCommitTimer);
-            state.pendingDeleteCommitTimer = null;
+      async function initOcr() {
+        try {
+          let waitCount = 0;
+          while (typeof window.Tesseract === "undefined" && waitCount < 40) {
+            await new Promise((r) => setTimeout(r, 250));
+            waitCount++;
           }
-          if (!state.lastDeletedBackup) return;
-          const { item, index: restoreIdx } = state.lastDeletedBackup;
-          state.logs.splice(Math.min(restoreIdx, state.logs.length), 0, item);
-          state.lastDeletedBackup = null;
-          saveLogs();
-          renderAll();
-          showToast(`กู้คืนรายการทะเบียน ${item.plate} เรียบร้อยแล้ว`);
-        });
-
-        state.pendingDeleteCommitTimer = setTimeout(() => {
-          state.pendingDeleteCommitTimer = null;
-          flushPendingSheetDelete();
-        }, 5200);
-      }
           if (typeof window.Tesseract === "undefined") {
             throw new Error("Tesseract script timeout");
           }
@@ -2202,31 +2146,43 @@
       }
 
       /* ========================================================================
-         9. GOOGLE SHEETS SYNC & RECORD MANAGEMENT
+         9. GOOGLE SHEETS TWO-WAY SYNC (APPEND, DELETE ROW, CLEAR ALL)
          ======================================================================== */
-      async function syncRecordToSheets(rec) {
-        if (!state.webhookUrl) return "local";
-
-        const body = JSON.stringify({
-          timestamp: rec.timestamp,
-          plate: rec.plate,
-          confidence: `${rec.confidence.toFixed(1)}%`,
-          source: rec.source || "Thai ALPR Vision"
-        });
+      async function sendSheetAction(payloadObj) {
+        if (!state.webhookUrl) return { ok: false, reason: "no_url" };
 
         try {
           const res = await fetch(state.webhookUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body
+            body: JSON.stringify(payloadObj)
           });
-          return res.ok ? "synced" : "error";
+          if (!res.ok) return { ok: false, reason: "http_error" };
+          const text = await res.text();
+          try {
+            const parsed = JSON.parse(text);
+            return { ok: parsed.status === "success", data: parsed };
+          } catch (_) {
+            return { ok: true };
+          }
         } catch (_) {
-          return "error";
+          return { ok: false, reason: "network_error" };
         }
       }
 
-      async function registerPlate(plate, confidence, skipCooldown = false, source = "Camera") {
+      async function syncRecordToSheets(rec) {
+        if (!state.webhookUrl) return "local";
+        const result = await sendSheetAction({
+          action: "append",
+          timestamp: rec.timestamp,
+          plate: rec.plate,
+          confidence: `${rec.confidence.toFixed(1)}%`,
+          source: rec.source || "Web App"
+        });
+        return result.ok ? "synced" : "error";
+      }
+
+      async function registerPlate(plate, confidence, skipCooldown = false, source = "Web App") {
         const now = Date.now();
         const prev = state.recentPlates.get(plate) || 0;
         const cdMs = state.cooldownSec * 1000;
@@ -2261,9 +2217,33 @@
       }
 
       /* ========================================================================
-         10. ROCK-SOLID ROW DELETION WITH UNDO TOAST
+         10. ROCK-SOLID ROW DELETION WITH UNDO & GOOGLE SHEETS SYNC
          ======================================================================== */
+      function flushPendingSheetDelete() {
+        if (!state.lastDeletedBackup) return;
+        const { item } = state.lastDeletedBackup;
+        state.lastDeletedBackup = null;
+
+        if (state.autoSyncDelete && state.webhookUrl && item.syncStatus === "synced") {
+          sendSheetAction({
+            action: "delete",
+            timestamp: item.timestamp,
+            plate: item.plate
+          }).then((res) => {
+            if (res.ok) {
+              showToast(`ลบทะเบียน ${item.plate} ออกจาก Google Sheet แล้ว`);
+            }
+          });
+        }
+      }
+
       function deleteRowById(targetId) {
+        if (state.pendingDeleteCommitTimer) {
+          clearTimeout(state.pendingDeleteCommitTimer);
+          state.pendingDeleteCommitTimer = null;
+          flushPendingSheetDelete();
+        }
+
         const normalizedId = String(targetId);
         const index = state.logs.findIndex((item) => String(item.id) === normalizedId);
         if (index === -1) return;
@@ -2273,7 +2253,16 @@
         saveLogs();
         renderAll();
 
-        showToast(`ลบรายการทะเบียน ${removedItem.plate} แล้ว`, () => {
+        const willSyncDelete = state.autoSyncDelete && state.webhookUrl && removedItem.syncStatus === "synced";
+        const msg = willSyncDelete
+          ? `ลบ ${removedItem.plate} แล้ว (จะลบใน Google Sheet ใน 5 วิ)`
+          : `ลบรายการทะเบียน ${removedItem.plate} แล้ว`;
+
+        showToast(msg, () => {
+          if (state.pendingDeleteCommitTimer) {
+            clearTimeout(state.pendingDeleteCommitTimer);
+            state.pendingDeleteCommitTimer = null;
+          }
           if (!state.lastDeletedBackup) return;
           const { item, index: restoreIdx } = state.lastDeletedBackup;
           state.logs.splice(Math.min(restoreIdx, state.logs.length), 0, item);
@@ -2282,6 +2271,11 @@
           renderAll();
           showToast(`กู้คืนรายการทะเบียน ${item.plate} เรียบร้อยแล้ว`);
         });
+
+        state.pendingDeleteCommitTimer = setTimeout(() => {
+          state.pendingDeleteCommitTimer = null;
+          flushPendingSheetDelete();
+        }, 5200);
       }
 
       /* ========================================================================
