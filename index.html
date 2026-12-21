@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ALPR Cam" />
   <title>Thai ALPR Vision — ระบบบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ</title>
-  <!-- Tesseract.js v5 สำหรับอ่านป้ายทะเบียนภาษาไทยบนเบราว์เซอร์ -->
+  <!-- Tesseract.js v5 สำหรับอ่านป้ายทะเบียนภาษาไทย-อังกฤษบนเบราว์เซอร์ -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <style>
     /* ==========================================================================
@@ -1393,7 +1393,7 @@
           </svg>
           <h3 id="cover-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
           <p id="cover-desc" style="margin:0; font-size:0.86rem; color:var(--text-muted); max-width:340px;">
-            เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์และมอเตอร์ไซค์ 3 บรรทัด) พร้อมตัววัดระดับความเอียง (±15°)
+            เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์ มอเตอร์ไซค์ 3 บรรทัด และป้ายเหลือง) พร้อมตัววัดระดับความเอียง (±15°)
           </p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
             <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
@@ -1406,7 +1406,7 @@
       <!-- OCR Progress Banner -->
       <div id="ocr-banner" class="ocr-banner" role="status" aria-live="polite">
         <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--text-secondary);">
-          <span id="ocr-progress-label">กำลังโหลดโมเดลอ่านภาษาไทย (ครั้งแรกอาจใช้เวลา 10-20 วิ)...</span>
+          <span id="ocr-progress-label">กำลังโหลดโมเดลอ่านป้ายทะเบียนไทย-อังกฤษ (ครั้งแรกอาจใช้เวลา 10-20 วิ)...</span>
           <span id="ocr-progress-pct" class="tabular">18%</span>
         </div>
         <div class="bar-track">
@@ -1438,7 +1438,7 @@
           <span id="lbl-toggle-cam">เปิดกล้องสแกน</span>
         </button>
 
-        <button type="button" id="btn-snap-now" class="btn" disabled>
+        <button type="button" id="btn-snap-now" class="btn" disabled title="บังคับอ่านและบันทึกภาพปัจจุบันทันทีโดยข้ามระบบหน่วงเวลาและการขยับ">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="12" cy="12" r="9"/>
             <circle cx="12" cy="12" r="3"/>
@@ -1596,9 +1596,9 @@
       <div class="field-block">
         <label for="cfg-conf" class="field-label">
           <span>เกณฑ์ความแม่นยำขั้นต่ำในการบันทึก</span>
-          <span id="lbl-conf-val" class="tabular" style="color:var(--accent);">50%</span>
+          <span id="lbl-conf-val" class="tabular" style="color:var(--accent);">45%</span>
         </label>
-        <input type="range" id="cfg-conf" min="20" max="90" step="5" value="50" />
+        <input type="range" id="cfg-conf" min="20" max="90" step="5" value="45" />
       </div>
 
       <label class="toggle-row">
@@ -1823,7 +1823,7 @@
          2. STATE & STORAGE KEYS
          ======================================================================== */
       const KEYS = {
-        SETTINGS: "alpr_vision_settings_v5",
+        SETTINGS: "alpr_vision_settings_v6",
         LOGS: "alpr_vision_logs_v3",
         ADMIN_SESSION: "alpr_admin_secret_session_v1"
       };
@@ -1835,7 +1835,7 @@
         cooldownSec: 30,
         intervalSec: 0.8,
         motionThresholdPct: 3,
-        minConfidence: 50,
+        minConfidence: 45,
         fullFrameScan: false,
         guardTiltLock: true,
         showRoi: true,
@@ -1876,10 +1876,10 @@
 
       const DEMO_PLATES = [
         { plate: "1กข8899", conf: 94.2 },
-        { plate: "ขง5432", conf: 89.5 },
-        { plate: "9กต1234", conf: 92.8 },
+        { plate: "ฆษ8822", conf: 92.5 },
+        { plate: "5กข2662", conf: 93.1 },
         { plate: "1กธ9586", conf: 91.4 },
-        { plate: "สยท222", conf: 90.2 }
+        { plate: "32-0394", conf: 90.8 }
       ];
 
       /* ========================================================================
@@ -1997,7 +1997,7 @@
       };
 
       /* ========================================================================
-         4. HELPERS (Timestamp, Multi-Line Thai Plate Sanitizer, Audio, Toast)
+         4. HELPERS (Timestamp, Multi-Format Thai Plate Sanitizer, Audio, Toast)
          ======================================================================== */
       function nowTimestamp(d = new Date()) {
         const p = (n) => String(n).padStart(2, "0");
@@ -2016,7 +2016,7 @@
         "ลำพูน", "เลย", "ศรีสะเกษ", "สกลนคร", "สงขลา", "สตูล", "สมุทรปราการ",
         "สมุทรสงคราม", "สมุทรสาคร", "สระแก้ว", "สระบุรี", "สิงห์บุรี", "สุโขทัย",
         "สุพรรณบุรี", "สุราษฎร์ธานี", "สุรินทร์", "หนองคาย", "หนองบัวลำภู", "อ่างทอง",
-        "อำนาจเจริญ", "อุดรธานี", "อุตรดิตถ์", "อุทัยธานี", "อุบลราชธานี"
+        "อำนาจเจริญ", "อุดรดิตถ์", "อุดรธานี", "อุทัยธานี", "อุบลราชธานี"
       ];
 
       function normalizeThaiPlateCandidate(str) {
@@ -2027,24 +2027,55 @@
           return `${d1}${digitToThai[mid] || mid}${c2}${nums}`;
         });
 
-        // รองรับทั้งป้ายรถยนต์ (1กข8899, กข1234) และป้ายมอเตอร์ไซค์ 3 บรรทัด (สยท222, 1กธ9586)
+        // 1) ป้ายรถยนต์ (1กข8899, ฆษ8822, 5กข2662) และป้ายมอเตอร์ไซค์ 3 บรรทัด (สยท222, 1กธ9586)
         const stdMatch = normalized.match(/([1-9]?[ก-ฮ]{2,3}\d{1,4})/);
         if (stdMatch) return stdMatch[1];
 
-        // รองรับป้ายรถบรรทุก / รถโดยสาร (70-1234)
-        const commMatch = normalized.match(/(\d{2}-\d{4})/);
-        if (commMatch) return commMatch[1];
+        // 2) ป้ายรถบรรทุก / รถโดยสาร / รถรับจ้างป้ายเหลือง (เช่น 32-0394 หรือ 320394)
+        const commDashMatch = normalized.match(/(\d{2})[-–—.](\d{4})/);
+        if (commDashMatch) return `${commDashMatch[1]}-${commDashMatch[2]}`;
+
+        if (/^\d{6}$/.test(normalized)) {
+          return `${normalized.slice(0, 2)}-${normalized.slice(2)}`;
+        }
 
         return "";
       }
 
-      function cleanPlate(raw) {
-        if (!raw) return "";
-        const lines = String(raw).split(/\r?\n/);
+      function extractCleanLinesFromOcr(ocrData) {
+        const rawLines = Array.isArray(ocrData?.lines) ? ocrData.lines : [];
+        if (rawLines.length === 0) {
+          return String(ocrData?.text || "").split(/\r?\n/);
+        }
+
+        // กรองบรรทัดขนาดเล็กจิ๋วออก (เช่น กรอบป้ายศูนย์บริการ "BENZ PRARAM 3 0 2291 1212" หรือเลขรหัสขนส่งมุมบน)
+        const measured = rawLines.map((ln) => {
+          const bbox = ln.bbox || {};
+          const h = Math.max(0, (bbox.y1 || 0) - (bbox.y0 || 0));
+          return { text: String(ln.text || ""), h };
+        });
+
+        const maxH = measured.reduce((m, item) => Math.max(m, item.h), 0);
+        const minAllowedH = maxH > 0 ? maxH * 0.36 : 0;
+
+        return measured
+          .filter((item) => item.h === 0 || item.h >= minAllowedH)
+          .map((item) => item.text);
+      }
+
+      function cleanPlate(rawOrLines) {
+        const lines = Array.isArray(rawOrLines)
+          ? rawOrLines
+          : String(rawOrLines || "").split(/\r?\n/);
+
         const keptTokens = [];
 
         for (const line of lines) {
-          let trimmedLine = line.replace(/\s+/g, "");
+          let trimmedLine = String(line || "").replace(/\s+/g, "");
+          if (!trimmedLine) continue;
+
+          // ตัดคำภาษาอังกฤษล้วนออก (เช่น THAILAND, BENZ, PRARAM)
+          trimmedLine = trimmedLine.replace(/[A-Za-z]+/g, "");
           if (!trimmedLine) continue;
 
           // ตัดชื่อจังหวัดทั้ง 77 จังหวัดออกจากบรรทัด
@@ -2055,10 +2086,9 @@
           }
           if (!trimmedLine) continue;
 
-          // ตัดคำที่มีสระหรือวรรณยุกต์ไทย (ป้ายทะเบียนไม่มีสระ/วรรณยุกต์) และคำที่มีพยัญชนะติดกัน >= 4 ตัว
-          const rawParts = line.split(/\s+/);
+          const rawParts = String(line || "").split(/\s+/);
           for (const part of rawParts) {
-            let cleanPart = part;
+            let cleanPart = part.replace(/[A-Za-z]+/g, "");
             for (const prov of THAI_PROVINCES) {
               if (cleanPart.includes(prov)) {
                 cleanPart = cleanPart.split(prov).join("");
@@ -2068,17 +2098,21 @@
             if (/[ะ-์]/.test(cleanPart)) continue;
             if (/[ก-ฮ]{4,}/.test(cleanPart)) continue;
 
-            const alnum = cleanPart.replace(/[^ก-ฮ0-9-]/g, "");
+            // เก็บเฉพาะตัวอักษรไทย ตัวเลข และขีดกลาง (แปลงขีดยาว – — เป็น -)
+            const alnum = cleanPart
+              .replace(/[–—]/g, "-")
+              .replace(/[^ก-ฮ0-9-]/g, "");
             if (alnum) keptTokens.push(alnum);
           }
         }
 
-        // ทดสอบทีละส่วนก่อน (เผื่อบรรทัดอื่นมีตัวเลขขยะติดมา) แล้วค่อยทดสอบแบบรวมบรรทัด (สำหรับป้ายมอเตอร์ไซค์ 3 บรรทัด)
+        // 1) ตรวจทีละส่วนก่อน (จับป้ายบรรทัดเดียว เช่น ฆษ8822, 5กข2662, 32-0394 ได้แม่นยำ)
         for (const tok of keptTokens) {
           const singleHit = normalizeThaiPlateCandidate(tok);
           if (singleHit) return singleHit;
         }
 
+        // 2) รวมส่วนที่แยกบรรทัดเข้าด้วยกัน (จับป้ายมอเตอร์ไซค์ 3 บรรทัด เช่น "1กธ" + "9586" -> "1กธ9586", "สยท" + "222" -> "สยท222")
         const merged = keptTokens.join("");
         return normalizeThaiPlateCandidate(merged);
       }
@@ -2210,7 +2244,7 @@
             state.cooldownSec = Number(c.cooldownSec) || 30;
             state.intervalSec = Number(c.intervalSec) || 0.8;
             state.motionThresholdPct = Number(c.motionThresholdPct) || 3;
-            state.minConfidence = Number(c.minConfidence) || 50;
+            state.minConfidence = Number(c.minConfidence) || 45;
             state.fullFrameScan = Boolean(c.fullFrameScan);
             state.guardTiltLock = c.guardTiltLock !== false;
             state.showRoi = c.showRoi !== false;
@@ -2345,7 +2379,7 @@
       });
 
       /* ========================================================================
-         8. TESSERACT.JS THAI OCR ENGINE
+         8. TESSERACT.JS DUAL-LANGUAGE OCR ENGINE (THA + ENG)
          ======================================================================== */
       async function initOcr() {
         let retries = 0;
@@ -2361,7 +2395,8 @@
         }
 
         try {
-          state.ocrWorker = await window.Tesseract.createWorker("tha", 1, {
+          // โหลดทั้งภาษาไทยและอังกฤษ (tha+eng) เพื่อให้ตัวเลข 0-9 และขีดกลาง - แม่นยำสูงสุด
+          state.ocrWorker = await window.Tesseract.createWorker("tha+eng", 1, {
             logger: (m) => {
               if (m && typeof m.progress === "number") {
                 const pct = Math.min(100, Math.max(10, Math.round(m.progress * 100)));
@@ -2369,7 +2404,7 @@
                 el.ocrProgressBar.style.width = `${pct}%`;
               }
               if (m && m.status) {
-                el.ocrProgressLabel.textContent = `กำลังเตรียมโมเดล OCR ภาษาไทย (${m.status})...`;
+                el.ocrProgressLabel.textContent = `กำลังเตรียมโมเดล OCR ไทย-อังกฤษ (${m.status})...`;
               }
             }
           });
@@ -2389,7 +2424,7 @@
       }
 
       /* ========================================================================
-         9. CAMERA STREAM, TORCH, MOTION DETECTION & FULL/WIDE-ZONE PREPROCESSING
+         9. CAMERA STREAM, TORCH, MOTION DETECTION & DENOISED PREPROCESSING
          ======================================================================== */
       function showCover(title, desc) {
         state.isScanning = false;
@@ -2418,7 +2453,7 @@
         disableWakeLock();
         showCover(
           "พร้อมเริ่มตรวจจับป้ายทะเบียน",
-          "เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์และมอเตอร์ไซค์ 3 บรรทัด) พร้อมตัววัดระดับความเอียง (±15°)"
+          "เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์ มอเตอร์ไซค์ 3 บรรทัด และป้ายเหลือง) พร้อมตัววัดระดับความเอียง (±15°)"
         );
       }
 
@@ -2512,11 +2547,9 @@
       }
 
       function getScanCropRect(sourceEl, sw, sh) {
-        // อัปโหลดรูปภาพ หรือเปิดโหมดเต็มหน้าจอ -> สแกนทั้งภาพโดยไม่บีบกรอบกลาง
         if (sourceEl === el.previewImg || state.fullFrameScan) {
           return { rx: 0, ry: 0, rw: sw, rh: sh };
         }
-        // โซนกว้างสำหรับกล้องเดินตรวจ (88% x 76%) ครอบคลุมทั้งป้ายรถยนต์ 2 บรรทัด และป้ายมอเตอร์ไซค์ 3 บรรทัด
         return {
           rx: Math.round(sw * 0.06),
           ry: Math.round(sh * 0.12),
@@ -2558,9 +2591,9 @@
       function preprocessPlateCanvas(sourceEl, sw, sh) {
         const { rx, ry, rw, rh } = getScanCropRect(sourceEl, sw, sh);
 
-        const targetW = 460;
-        const targetH = Math.max(120, Math.min(620, Math.round((rh / rw) * targetW)));
-        const pad = 16;
+        const targetW = 420;
+        const targetH = Math.max(120, Math.min(520, Math.round((rh / rw) * targetW)));
+        const pad = 18;
 
         const wc = el.workCanvas;
         wc.width = targetW + pad * 2;
@@ -2580,10 +2613,15 @@
 
         const imgData = ctx.getImageData(pad, pad, targetW, targetH);
         const px = imgData.data;
-        const hist = new Uint32Array(256);
-        const gray = new Uint8Array(targetW * targetH);
+        const rawGray = new Uint8Array(targetW * targetH);
+        const smoothGray = new Uint8Array(targetW * targetH);
 
-        // คำนวณระดับความสว่าง Otsu จากโซนกลาง 75% เพื่อไม่ให้พื้นถนนมืดหรือท้องฟ้าสว่างรอบป้ายดึงค่าแสงเพี้ยน
+        for (let p = 0, i = 0; p < rawGray.length; p++, i += 4) {
+          rawGray[p] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+        }
+
+        // ลดจุดรบกวนพื้นถนน/กรวดรอบป้าย (3x3 Box Denoise) ก่อนแบ่งขาว-ดำ
+        const hist = new Uint32Array(256);
         const xMin = Math.floor(targetW * 0.12);
         const xMax = Math.ceil(targetW * 0.88);
         const yMin = Math.floor(targetH * 0.12);
@@ -2593,9 +2631,15 @@
         for (let y = 0; y < targetH; y++) {
           for (let x = 0; x < targetW; x++) {
             const p = y * targetW + x;
-            const i = p * 4;
-            const g = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
-            gray[p] = g;
+            let g = rawGray[p];
+            if (x > 0 && x < targetW - 1 && y > 0 && y < targetH - 1) {
+              g = (
+                rawGray[p - targetW - 1] + rawGray[p - targetW] + rawGray[p - targetW + 1] +
+                rawGray[p - 1] + (rawGray[p] << 1) + rawGray[p + 1] +
+                rawGray[p + targetW - 1] + rawGray[p + targetW] + rawGray[p + targetW + 1]
+              ) / 10;
+            }
+            smoothGray[p] = g;
             if (x >= xMin && x < xMax && y >= yMin && y < yMax) {
               hist[g]++;
               centerCount++;
@@ -2603,6 +2647,7 @@
           }
         }
 
+        // คำนวณ Otsu Threshold จากโซนกลาง 75%
         let sum = 0;
         for (let t = 0; t < 256; t++) sum += t * hist[t];
         let sumB = 0;
@@ -2626,7 +2671,7 @@
         }
 
         for (let i = 0, p = 0; i < px.length; i += 4, p++) {
-          const val = gray[p] < threshold ? 0 : 255;
+          const val = smoothGray[p] < threshold ? 0 : 255;
           px[i] = val;
           px[i + 1] = val;
           px[i + 2] = val;
@@ -2643,6 +2688,31 @@
         tctx.drawImage(wc, (el.roiThumb.width - dw) / 2, (el.roiThumb.height - dh) / 2, dw, dh);
 
         return wc;
+      }
+
+      async function recognizeWithMultiPass(canvas) {
+        // รอบที่ 1: โหมด Single Block (PSM 6) — เร็วและแม่นยำกับป้ายรถยนต์ 2 บรรทัด
+        await state.ocrWorker.setParameters({ tessedit_pageseg_mode: "6" });
+        const res1 = await state.ocrWorker.recognize(canvas);
+        const lines1 = extractCleanLinesFromOcr(res1?.data);
+        const plate1 = cleanPlate(lines1);
+        const conf1 = Number(res1?.data?.confidence || 0);
+
+        if (plate1 && conf1 >= state.minConfidence) {
+          return { plate: plate1, conf: conf1 };
+        }
+
+        // รอบที่ 2: โหมด Sparse Multi-Line (PSM 11) — จับป้ายมอเตอร์ไซค์ 3 บรรทัด และป้ายเหลืองที่แยกบรรทัดชัด
+        await state.ocrWorker.setParameters({ tessedit_pageseg_mode: "11" });
+        const res2 = await state.ocrWorker.recognize(canvas);
+        const lines2 = extractCleanLinesFromOcr(res2?.data);
+        const plate2 = cleanPlate(lines2);
+        const conf2 = Number(res2?.data?.confidence || 0);
+
+        if (plate2 && (!plate1 || conf2 >= conf1)) {
+          return { plate: plate2, conf: conf2 };
+        }
+        return { plate: plate1, conf: conf1 };
       }
 
       async function analyzeFrame(sourceEl, forceBypassMotion = false) {
@@ -2679,11 +2749,8 @@
 
         try {
           const processedCanvas = preprocessPlateCanvas(sourceEl, sw, sh);
-          const result = await state.ocrWorker.recognize(processedCanvas);
+          const { plate, conf } = await recognizeWithMultiPass(processedCanvas);
           const elapsedMs = Math.round(performance.now() - t0);
-          const rawText = result?.data?.text || "";
-          const conf = Number(result?.data?.confidence || 0);
-          const plate = cleanPlate(rawText);
 
           if (plate && conf >= state.minConfidence) {
             const srcLabel = sourceEl === el.previewImg ? "Image Upload" : "Patrol Cam";
@@ -3089,7 +3156,7 @@
       async function commitEditPlate() {
         const clean = cleanPlate(el.inputEditPlate.value);
         if (!clean) {
-          showToast("กรุณากรอกเลขทะเบียนให้ถูกต้อง (เช่น 1กข8899 หรือ กข1234)");
+          showToast("กรุณากรอกเลขทะเบียนให้ถูกต้อง (เช่น 1กข8899 หรือ 32-0394)");
           return;
         }
         const rec = state.logs.find((r) => String(r.id) === String(state.editingId));
@@ -3197,7 +3264,7 @@
           state.cooldownSec = Number(el.cfgCooldown.value) || 30;
           state.intervalSec = Number(el.cfgInterval.value) || 0.8;
           state.motionThresholdPct = Number(el.cfgMotion.value) || 3;
-          state.minConfidence = Number(el.cfgConf.value) || 50;
+          state.minConfidence = Number(el.cfgConf.value) || 45;
           state.fullFrameScan = el.cfgFullFrame ? el.cfgFullFrame.checked : false;
           state.guardTiltLock = el.cfgTiltGuard ? el.cfgTiltGuard.checked : true;
           state.showRoi = el.cfgRoi.checked;
