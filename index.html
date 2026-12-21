@@ -1335,7 +1335,7 @@
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
             <circle cx="12" cy="13" r="4"/>
           </svg>
-          กล้องตรวจจับ (โหมด รปภ. เดินตรวจ)
+          กล้องตรวจจับ (โหมด PATROL)
         </h2>
         <div style="display:flex; gap:6px;">
           <button type="button" id="btn-torch" class="btn btn-sm" hidden>
@@ -1492,7 +1492,7 @@
               <polyline points="1 20 1 14 7 14"/>
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
             </svg>
-            <span id="lbl-sync-time" class="tabular">ซิงก์สด</span>
+            <span id="lbl-sync-time" class="tabular">ซิงก์ LIVE</span>
           </button>
           <button type="button" id="btn-export-csv" class="btn btn-primary btn-sm">ส่งออก CSV</button>
           <button type="button" id="btn-clear-all" class="btn btn-danger btn-sm">ล้างทั้งหมด</button>
@@ -2678,9 +2678,9 @@
             renderAll();
 
             el.pillSheets.className = "pill is-ok";
-            el.lblSheets.textContent = "Sheets สด";
+            el.lblSheets.textContent = "Sheets LIVE";
             if (el.lblSyncTime) {
-              el.lblSyncTime.textContent = `สด ${new Date().toTimeString().slice(0, 5)}`;
+              el.lblSyncTime.textContent = `LIVE ${new Date().toTimeString().slice(0, 5)}`;
             }
           }
         } catch (_) {
