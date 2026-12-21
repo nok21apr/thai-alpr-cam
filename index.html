@@ -401,6 +401,8 @@
       height: 100%;
       object-fit: cover;
       display: block;
+      transform-origin: center center;
+      transition: transform 0.2s ease;
     }
 
     #preview-image {
@@ -472,7 +474,7 @@
       50% { opacity: 0.45; transform: scale(0.85); }
     }
 
-    /* Wide & Forgiving Aiming Overlay (Supports both 2-line Car & 3-line Motorcycle Plates) */
+    /* Wide & Forgiving Aiming Overlay (Supports Car, Motorcycle 3-line, Commercial & Red Plates) */
     .roi-overlay {
       position: absolute;
       inset: 0;
@@ -729,8 +731,8 @@
     }
 
     .roi-thumb {
-      width: 84px;
-      height: 52px;
+      width: 96px;
+      height: 54px;
       border-radius: 8px;
       background: var(--p-slate-975);
       border: 1px solid var(--border-subtle);
@@ -1331,7 +1333,8 @@
           </svg>
           กล้องตรวจจับ (โหมด PATROL)
         </h2>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" id="btn-zoom" class="btn btn-sm tabular" hidden title="สลับระยะซูมกล้อง">1.0x</button>
           <button type="button" id="btn-torch" class="btn btn-sm" hidden>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
@@ -1377,7 +1380,7 @@
 
             <div class="laser-line"></div>
           </div>
-          <span id="roi-caption" class="roi-caption">โซนกว้าง • สแกนได้ทั้งรถยนต์และมอเตอร์ไซค์</span>
+          <span id="roi-caption" class="roi-caption">โซนกว้าง • สแกนได้ทุกประเภทป้ายทะเบียน</span>
         </div>
 
         <!-- Motion Activity Indicator -->
@@ -1393,7 +1396,7 @@
           </svg>
           <h3 id="cover-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
           <p id="cover-desc" style="margin:0; font-size:0.86rem; color:var(--text-muted); max-width:340px;">
-            เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์ มอเตอร์ไซค์ 3 บรรทัด และป้ายเหลือง) พร้อมตัววัดระดับความเอียง (±15°)
+            เปิดกล้องเพื่อสแกนต่อเนื่องด้วยระบบแยกโครงสร้างป้ายอัตโนมัติ (รองรับทั้งป้ายรถยนต์ ป้ายประมูล มอเตอร์ไซค์ 3 บรรทัด ป้ายเหลือง และป้ายแดง)
           </p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
             <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
@@ -1425,7 +1428,7 @@
             <span style="font-size:0.75rem; color:var(--text-muted); display:block;">ภาพประมวลผล (AI)</span>
             <span id="telemetry-msg" style="font-size:0.78rem; color:var(--text-secondary);">พร้อมทำงาน</span>
           </div>
-          <canvas id="roi-thumb" class="roi-thumb" width="160" height="100" aria-label="ตัวอย่างภาพป้ายทะเบียนที่ประมวลผล"></canvas>
+          <canvas id="roi-thumb" class="roi-thumb" width="192" height="108" aria-label="ตัวอย่างภาพป้ายทะเบียนที่ประมวลผล"></canvas>
         </div>
       </div>
 
@@ -1596,10 +1599,15 @@
       <div class="field-block">
         <label for="cfg-conf" class="field-label">
           <span>เกณฑ์ความแม่นยำขั้นต่ำในการบันทึก</span>
-          <span id="lbl-conf-val" class="tabular" style="color:var(--accent);">45%</span>
+          <span id="lbl-conf-val" class="tabular" style="color:var(--accent);">40%</span>
         </label>
-        <input type="range" id="cfg-conf" min="20" max="90" step="5" value="45" />
+        <input type="range" id="cfg-conf" min="20" max="90" step="5" value="40" />
       </div>
+
+      <label class="toggle-row">
+        <span>ยืนยันเลขตรงกัน 2 เฟรมก่อนบันทึกขณะเดิน (กันอ่านมั่ว)</span>
+        <input type="checkbox" id="cfg-double-confirm" checked />
+      </label>
 
       <label class="toggle-row">
         <span>สแกนเต็มหน้าจอกล้อง (ไม่จำกัดเฉพาะกรอบกลาง)</span>
@@ -1716,6 +1724,8 @@
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <canvas id="work-canvas" hidden></canvas>
+  <canvas id="band-top-canvas" hidden></canvas>
+  <canvas id="band-bot-canvas" hidden></canvas>
   <canvas id="motion-canvas" width="64" height="48" hidden></canvas>
 
   <script>
@@ -1823,19 +1833,21 @@
          2. STATE & STORAGE KEYS
          ======================================================================== */
       const KEYS = {
-        SETTINGS: "alpr_vision_settings_v6",
+        SETTINGS: "alpr_vision_settings_v8",
         LOGS: "alpr_vision_logs_v3",
         ADMIN_SESSION: "alpr_admin_secret_session_v1"
       };
 
       const SHEET_POLL_INTERVAL_MS = 6000;
+      const ZOOM_LEVELS = [1.0, 1.5, 2.0];
 
       const state = {
         webhookUrl: getConfiguredSheetUrl(),
         cooldownSec: 30,
         intervalSec: 0.8,
         motionThresholdPct: 3,
-        minConfidence: 45,
+        minConfidence: 40,
+        doubleFrameConfirm: true,
         fullFrameScan: false,
         guardTiltLock: true,
         showRoi: true,
@@ -1846,6 +1858,8 @@
         isSyncingSheet: false,
         stream: null,
         torchOn: false,
+        zoomIdx: 0,
+        hardwareZoomSupported: false,
         scanTimer: null,
         sheetPollTimer: null,
         oledTimer: null,
@@ -1865,6 +1879,7 @@
         ocrReady: false,
 
         prevMotionData: null,
+        pendingCandidate: null,
         recentPlates: new Map(),
         logs: [],
         activeFilter: "all",
@@ -1875,11 +1890,11 @@
       };
 
       const DEMO_PLATES = [
-        { plate: "1กข8899", conf: 94.2 },
+        { plate: "5กข2662", conf: 94.2 },
         { plate: "ฆษ8822", conf: 92.5 },
-        { plate: "5กข2662", conf: 93.1 },
-        { plate: "1กธ9586", conf: 91.4 },
-        { plate: "32-0394", conf: 90.8 }
+        { plate: "32-0394", conf: 91.8 },
+        { plate: "1กธ9586", conf: 93.4 },
+        { plate: "ก-5588", conf: 95.1 }
       ];
 
       /* ========================================================================
@@ -1922,8 +1937,11 @@
         telemetryMsg: document.getElementById("telemetry-msg"),
         roiThumb: document.getElementById("roi-thumb"),
         workCanvas: document.getElementById("work-canvas"),
+        bandTopCanvas: document.getElementById("band-top-canvas"),
+        bandBotCanvas: document.getElementById("band-bot-canvas"),
         motionCanvas: document.getElementById("motion-canvas"),
 
+        btnZoom: document.getElementById("btn-zoom"),
         btnTorch: document.getElementById("btn-torch"),
         lblTorch: document.getElementById("lbl-torch"),
         btnToggleCam: document.getElementById("btn-toggle-cam"),
@@ -1964,6 +1982,7 @@
         lblMotionVal: document.getElementById("lbl-motion-val"),
         cfgConf: document.getElementById("cfg-conf"),
         lblConfVal: document.getElementById("lbl-conf-val"),
+        cfgDoubleConfirm: document.getElementById("cfg-double-confirm"),
         cfgFullFrame: document.getElementById("cfg-full-frame"),
         cfgTiltGuard: document.getElementById("cfg-tilt-guard"),
         cfgRoi: document.getElementById("cfg-roi"),
@@ -1997,7 +2016,7 @@
       };
 
       /* ========================================================================
-         4. HELPERS (Timestamp, Multi-Format Thai Plate Sanitizer, Audio, Toast)
+         4. HELPERS & THAI PLATE GRAMMAR (CAR, MOTO 3-LINE, YELLOW, RED PLATE)
          ======================================================================== */
       function nowTimestamp(d = new Date()) {
         const p = (n) => String(n).padStart(2, "0");
@@ -2019,20 +2038,57 @@
         "อำนาจเจริญ", "อุดรดิตถ์", "อุดรธานี", "อุทัยธานี", "อุบลราชธานี"
       ];
 
+      function mapLatinCharsToThaiConsonants(latinStr) {
+        const map = {
+          "n": "ก", "N": "ก", "A": "ก", "r": "ก", "R": "ก",
+          "u": "ข", "U": "ข", "v": "ข", "V": "ข", "b": "ข", "B": "ข",
+          "w": "พ", "W": "พ", "m": "ม", "M": "ม",
+          "o": "อ", "O": "อ", "Q": "อ", "D": "อ",
+          "c": "จ", "C": "จ", "s": "ร", "S": "ร",
+          "y": "ย", "Y": "ย", "h": "ท", "H": "ท", "k": "ค", "K": "ค"
+        };
+        let out = "";
+        for (const ch of latinStr) {
+          if (/[ก-ฮ]/.test(ch)) {
+            out += ch;
+          } else if (map[ch]) {
+            out += map[ch];
+          }
+        }
+        return out;
+      }
+
       function normalizeThaiPlateCandidate(str) {
         if (!str) return "";
-        // แปลงตัวเลขที่ OCR มักอ่านเพี้ยนในตำแหน่งพยัญชนะไทย (เช่น 0->อ, 8->ข, 4->น, 6->บ)
-        const normalized = str.replace(/^([1-9]?)([0846])([ก-ฮ]{1,2})(\d{1,4})$/, (_, d1, mid, c2, nums) => {
+        let cleaned = String(str).replace(/\s+/g, "").replace(/[–—]/g, "-");
+
+        // 1) กู้คืนรูปแบบ [เลขนำ 0-1 ตัว][อักษรไทย/อังกฤษคล้ายไทย 2-3 ตัว][ตัวเลข 1-4 ตัว]
+        const hybridMatch = cleaned.match(/^([1-9lI]?)([ก-ฮA-Za-z]{2,3})(\d{1,4})$/);
+        if (hybridMatch) {
+          const lead = hybridMatch[1].replace(/[lI]/g, "1");
+          const thaiMid = mapLatinCharsToThaiConsonants(hybridMatch[2]);
+          const nums = hybridMatch[3];
+          if (thaiMid.length >= 2 && thaiMid.length <= 3) {
+            cleaned = `${lead}${thaiMid}${nums}`;
+          }
+        }
+
+        // แปลงตัวเลขที่ OCR อ่านเพี้ยนในตำแหน่งพยัญชนะไทย (เช่น 0->อ, 8->ข, 4->น, 6->บ)
+        const normalized = cleaned.replace(/^([1-9]?)([0846])([ก-ฮ]{1,2})(\d{1,4})$/, (_, d1, mid, c2, nums) => {
           const digitToThai = { "0": "อ", "8": "ข", "4": "น", "6": "บ" };
           return `${d1}${digitToThai[mid] || mid}${c2}${nums}`;
         });
 
-        // 1) ป้ายรถยนต์ (1กข8899, ฆษ8822, 5กข2662) และป้ายมอเตอร์ไซค์ 3 บรรทัด (สยท222, 1กธ9586)
-        const stdMatch = normalized.match(/([1-9]?[ก-ฮ]{2,3}\d{1,4})/);
+        // 2) ป้ายรถยนต์มาตรฐาน & ประมูล (1กข8899, ฆษ8822, 5กข2662) และมอเตอร์ไซค์ 3 บรรทัด (สยท222, 1กธ9586)
+        const stdMatch = normalized.match(/^([1-9]?[ก-ฮ]{2,3}\d{1,4})$/) || normalized.match(/([1-9]?[ก-ฮ]{2,3}\d{1,4})/);
         if (stdMatch) return stdMatch[1];
 
-        // 2) ป้ายรถบรรทุก / รถโดยสาร / รถรับจ้างป้ายเหลือง (เช่น 32-0394 หรือ 320394)
-        const commDashMatch = normalized.match(/(\d{2})[-–—.](\d{4})/);
+        // 3) ป้ายแดง (Red Dealer Plate: ก-1234 หรือ ก1234)
+        const redMatch = normalized.match(/^([ก-ฮ])-?(\d{2,4})$/);
+        if (redMatch) return `${redMatch[1]}-${redMatch[2]}`;
+
+        // 4) ป้ายรถบรรทุก / รถโดยสาร / รถรับจ้างป้ายเหลือง (เช่น 32-0394 หรือ 320394)
+        const commDashMatch = normalized.match(/^(\d{2})[-.](\d{4})$/) || normalized.match(/(\d{2})[-.](\d{4})/);
         if (commDashMatch) return `${commDashMatch[1]}-${commDashMatch[2]}`;
 
         if (/^\d{6}$/.test(normalized)) {
@@ -2048,7 +2104,6 @@
           return String(ocrData?.text || "").split(/\r?\n/);
         }
 
-        // กรองบรรทัดขนาดเล็กจิ๋วออก (เช่น กรอบป้ายศูนย์บริการ "BENZ PRARAM 3 0 2291 1212" หรือเลขรหัสขนส่งมุมบน)
         const measured = rawLines.map((ln) => {
           const bbox = ln.bbox || {};
           const h = Math.max(0, (bbox.y1 || 0) - (bbox.y0 || 0));
@@ -2074,11 +2129,8 @@
           let trimmedLine = String(line || "").replace(/\s+/g, "");
           if (!trimmedLine) continue;
 
-          // ตัดคำภาษาอังกฤษล้วนออก (เช่น THAILAND, BENZ, PRARAM)
-          trimmedLine = trimmedLine.replace(/[A-Za-z]+/g, "");
-          if (!trimmedLine) continue;
+          if (/^[A-Za-z]{4,}$/.test(trimmedLine)) continue;
 
-          // ตัดชื่อจังหวัดทั้ง 77 จังหวัดออกจากบรรทัด
           for (const prov of THAI_PROVINCES) {
             if (trimmedLine.includes(prov)) {
               trimmedLine = trimmedLine.split(prov).join("");
@@ -2088,7 +2140,8 @@
 
           const rawParts = String(line || "").split(/\s+/);
           for (const part of rawParts) {
-            let cleanPart = part.replace(/[A-Za-z]+/g, "");
+            let cleanPart = part;
+            if (/^[A-Za-z]{4,}$/.test(cleanPart)) continue;
             for (const prov of THAI_PROVINCES) {
               if (cleanPart.includes(prov)) {
                 cleanPart = cleanPart.split(prov).join("");
@@ -2098,21 +2151,20 @@
             if (/[ะ-์]/.test(cleanPart)) continue;
             if (/[ก-ฮ]{4,}/.test(cleanPart)) continue;
 
-            // เก็บเฉพาะตัวอักษรไทย ตัวเลข และขีดกลาง (แปลงขีดยาว – — เป็น -)
             const alnum = cleanPart
               .replace(/[–—]/g, "-")
-              .replace(/[^ก-ฮ0-9-]/g, "");
-            if (alnum) keptTokens.push(alnum);
+              .replace(/[^ก-ฮ0-9A-Za-z-]/g, "");
+            if (alnum && !/^[A-Za-z]{4,}$/.test(alnum)) {
+              keptTokens.push(alnum);
+            }
           }
         }
 
-        // 1) ตรวจทีละส่วนก่อน (จับป้ายบรรทัดเดียว เช่น ฆษ8822, 5กข2662, 32-0394 ได้แม่นยำ)
         for (const tok of keptTokens) {
           const singleHit = normalizeThaiPlateCandidate(tok);
           if (singleHit) return singleHit;
         }
 
-        // 2) รวมส่วนที่แยกบรรทัดเข้าด้วยกัน (จับป้ายมอเตอร์ไซค์ 3 บรรทัด เช่น "1กธ" + "9586" -> "1กธ9586", "สยท" + "222" -> "สยท222")
         const merged = keptTokens.join("");
         return normalizeThaiPlateCandidate(merged);
       }
@@ -2179,8 +2231,8 @@
           el.hudTiltStatus.className = "hud-chip tilt-ok tabular";
           el.hudTiltStatus.textContent = `มุมเอียง: ${rounded}° ✓`;
           el.roiCaption.textContent = state.fullFrameScan
-            ? "โหมดเต็มหน้าจอ • สแกนทั้งรถยนต์และมอเตอร์ไซค์"
-            : "โซนกว้าง • สแกนได้ทั้งรถยนต์และมอเตอร์ไซค์";
+            ? "โหมดเต็มหน้าจอ • สแกนได้ทุกประเภทป้ายทะเบียน"
+            : "โซนกว้าง • สแกนได้ทุกประเภทป้ายทะเบียน";
         }
       }
 
@@ -2244,7 +2296,8 @@
             state.cooldownSec = Number(c.cooldownSec) || 30;
             state.intervalSec = Number(c.intervalSec) || 0.8;
             state.motionThresholdPct = Number(c.motionThresholdPct) || 3;
-            state.minConfidence = Number(c.minConfidence) || 45;
+            state.minConfidence = Number(c.minConfidence) || 40;
+            state.doubleFrameConfirm = c.doubleFrameConfirm !== false;
             state.fullFrameScan = Boolean(c.fullFrameScan);
             state.guardTiltLock = c.guardTiltLock !== false;
             state.showRoi = c.showRoi !== false;
@@ -2304,6 +2357,7 @@
         if (el.lblMotionVal) el.lblMotionVal.textContent = `${state.motionThresholdPct}%`;
         if (el.cfgConf) el.cfgConf.value = state.minConfidence;
         if (el.lblConfVal) el.lblConfVal.textContent = `${state.minConfidence}%`;
+        if (el.cfgDoubleConfirm) el.cfgDoubleConfirm.checked = state.doubleFrameConfirm;
         if (el.cfgFullFrame) el.cfgFullFrame.checked = state.fullFrameScan;
         if (el.cfgTiltGuard) el.cfgTiltGuard.checked = state.guardTiltLock;
         if (el.cfgRoi) el.cfgRoi.checked = state.showRoi;
@@ -2311,8 +2365,8 @@
 
         el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
         el.roiCaption.textContent = state.fullFrameScan
-          ? "โหมดเต็มหน้าจอ • สแกนทั้งรถยนต์และมอเตอร์ไซค์"
-          : "โซนกว้าง • สแกนได้ทั้งรถยนต์และมอเตอร์ไซค์";
+          ? "โหมดเต็มหน้าจอ • สแกนได้ทุกประเภทป้ายทะเบียน"
+          : "โซนกว้าง • สแกนได้ทุกประเภทป้ายทะเบียน";
 
         if (state.webhookUrl) {
           el.pillSheets.className = "pill is-ok";
@@ -2395,7 +2449,6 @@
         }
 
         try {
-          // โหลดทั้งภาษาไทยและอังกฤษ (tha+eng) เพื่อให้ตัวเลข 0-9 และขีดกลาง - แม่นยำสูงสุด
           state.ocrWorker = await window.Tesseract.createWorker("tha+eng", 1, {
             logger: (m) => {
               if (m && typeof m.progress === "number") {
@@ -2424,7 +2477,7 @@
       }
 
       /* ========================================================================
-         9. CAMERA STREAM, TORCH, MOTION DETECTION & DENOISED PREPROCESSING
+         9. PLATE BOUNDARY DETECTOR + DUAL-BAND ADAPTIVE OCR PIPELINE
          ======================================================================== */
       function showCover(title, desc) {
         state.isScanning = false;
@@ -2441,19 +2494,34 @@
         el.viewportCover.hidden = false;
       }
 
+      function applyZoomFactor(zoomFactor) {
+        const track = state.stream?.getVideoTracks?.()?.[0];
+        if (track && state.hardwareZoomSupported) {
+          track.applyConstraints({ advanced: [{ zoom: zoomFactor }] }).catch(() => {});
+          el.video.style.transform = "";
+        } else {
+          el.video.style.transform = zoomFactor > 1 ? `scale(${zoomFactor})` : "";
+        }
+        el.btnZoom.textContent = `${zoomFactor.toFixed(1)}x`;
+      }
+
       function stopCamera() {
         if (state.stream) {
           state.stream.getTracks().forEach((t) => t.stop());
           state.stream = null;
         }
         state.torchOn = false;
+        state.zoomIdx = 0;
+        el.video.style.transform = "";
+        el.btnZoom.hidden = true;
+        el.btnZoom.textContent = "1.0x";
         el.btnTorch.hidden = true;
         el.btnTorch.classList.remove("btn-torch-on");
         el.lblTorch.textContent = "ไฟฉาย";
         disableWakeLock();
         showCover(
           "พร้อมเริ่มตรวจจับป้ายทะเบียน",
-          "เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์ มอเตอร์ไซค์ 3 บรรทัด และป้ายเหลือง) พร้อมตัววัดระดับความเอียง (±15°)"
+          "เปิดกล้องเพื่อสแกนต่อเนื่องด้วยระบบแยกโครงสร้างป้ายอัตโนมัติ (รองรับทั้งป้ายรถยนต์ ป้ายประมูล มอเตอร์ไซค์ 3 บรรทัด ป้ายเหลือง และป้ายแดง)"
         );
       }
 
@@ -2494,6 +2562,7 @@
           el.hudCamStatus.textContent = "LIVE SCAN";
           el.lblToggleCam.textContent = "พักการสแกน";
           el.btnSnapNow.disabled = false;
+          el.btnZoom.hidden = false;
           await enableWakeLock();
           restartLoop();
           return;
@@ -2526,6 +2595,10 @@
           if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
             track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
           }
+          state.hardwareZoomSupported = Boolean(caps.zoom && Number(caps.zoom.max) >= 2);
+          state.zoomIdx = 0;
+          el.btnZoom.hidden = false;
+          el.btnZoom.textContent = "1.0x";
           el.btnTorch.hidden = !caps.torch;
 
           state.isScanning = true;
@@ -2547,15 +2620,27 @@
       }
 
       function getScanCropRect(sourceEl, sw, sh) {
-        if (sourceEl === el.previewImg || state.fullFrameScan) {
+        if (sourceEl === el.previewImg) {
           return { rx: 0, ry: 0, rw: sw, rh: sh };
         }
-        return {
-          rx: Math.round(sw * 0.06),
-          ry: Math.round(sh * 0.12),
-          rw: Math.max(1, Math.round(sw * 0.88)),
-          rh: Math.max(1, Math.round(sh * 0.76))
-        };
+
+        let rx = state.fullFrameScan ? 0 : Math.round(sw * 0.06);
+        let ry = state.fullFrameScan ? 0 : Math.round(sh * 0.12);
+        let rw = state.fullFrameScan ? sw : Math.max(1, Math.round(sw * 0.88));
+        let rh = state.fullFrameScan ? sh : Math.max(1, Math.round(sh * 0.76));
+
+        // หากใช้ Digital Zoom (กรณีกล้องไม่รองรับ Hardware Zoom) ให้ครอบเฉพาะพื้นที่ซูมตรงกลาง
+        const zoomFactor = ZOOM_LEVELS[state.zoomIdx] || 1.0;
+        if (!state.hardwareZoomSupported && zoomFactor > 1.0) {
+          const zw = Math.max(1, Math.round(rw / zoomFactor));
+          const zh = Math.max(1, Math.round(rh / zoomFactor));
+          rx += Math.round((rw - zw) / 2);
+          ry += Math.round((rh - zh) / 2);
+          rw = zw;
+          rh = zh;
+        }
+
+        return { rx, ry, rw, rh };
       }
 
       function computeMotionPct(sourceEl, sw, sh) {
@@ -2588,67 +2673,154 @@
         return pct;
       }
 
-      function preprocessPlateCanvas(sourceEl, sw, sh) {
-        const { rx, ry, rw, rh } = getScanCropRect(sourceEl, sw, sh);
+      // ค้นหากรอบแผ่นป้ายทะเบียนอัตโนมัติ (รองรับป้ายขาว กราฟิก ป้ายเหลือง และป้ายแดง + ตัดพื้นหลัง/กระจังหน้า)
+      function detectPlateBoundingBox(ctx, w, h) {
+        const data = ctx.getImageData(0, 0, w, h).data;
+        const colScores = new Float32Array(w);
+        const rowScores = new Float32Array(h);
+        let yellowHits = 0;
+        let redHits = 0;
+        let plateBrightHits = 0;
 
-        const targetW = 420;
-        const targetH = Math.max(120, Math.min(520, Math.round((rh / rw) * targetW)));
-        const pad = 18;
+        for (let y = 0; y < h; y++) {
+          let prevLum = 128;
+          for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            const lum = (r * 77 + g * 150 + b * 29) >> 8;
 
-        const wc = el.workCanvas;
-        wc.width = targetW + pad * 2;
-        wc.height = targetH + pad * 2;
-        const ctx = wc.getContext("2d", { willReadFrequently: true });
+            // ตรวจพิกเซลพื้นป้ายสีขาว/เงิน/กราฟิกอ่อน, สีเหลืองป้ายรับจ้าง, และสีแดงป้ายแดง
+            const isYellowPlate = r > 140 && g > 110 && b < 110 && (r - b) > 52;
+            const isRedPlate = r > 110 && g < 92 && b < 92 && (r - g) > 42;
+            const isBrightPlate = r > 120 && g > 115 && b > 110 && Math.abs(r - b) < 78;
 
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, wc.width, wc.height);
+            // นับการตัดกันของขอบตัวอักษรแนวนอน (Horizontal Edge Transitions) เพื่อแยกตัวป้ายออกจากฝากระโปรงรถที่เรียบ
+            const edgeJump = x > 0 && Math.abs(lum - prevLum) > 42 ? 1.4 : 0;
+            prevLum = lum;
 
-        ctx.save();
-        ctx.translate(wc.width / 2, wc.height / 2);
-        if (sourceEl !== el.previewImg && state.hasOrientationSensor && Math.abs(state.signedTiltDeg) > 1 && Math.abs(state.signedTiltDeg) <= 15) {
-          ctx.rotate((-state.signedTiltDeg * Math.PI) / 180);
+            if (isYellowPlate) yellowHits++;
+            if (isRedPlate) redHits++;
+
+            if (isYellowPlate || isRedPlate || isBrightPlate) {
+              plateBrightHits++;
+              const weight = 1 + edgeJump;
+              colScores[x] += weight;
+              rowScores[y] += weight;
+            }
+          }
         }
-        ctx.drawImage(sourceEl, rx, ry, rw, rh, -targetW / 2, -targetH / 2, targetW, targetH);
-        ctx.restore();
 
-        const imgData = ctx.getImageData(pad, pad, targetW, targetH);
+        let x0 = 0;
+        let x1 = w - 1;
+        let y0 = 0;
+        let y1 = h - 1;
+
+        if (plateBrightHits > w * h * 0.12) {
+          const minColScore = Math.max(9, h * 0.25);
+          const minRowScore = Math.max(12, w * 0.30);
+
+          while (x0 < w * 0.36 && colScores[x0] < minColScore) x0++;
+          while (x1 > w * 0.64 && colScores[x1] < minColScore) x1--;
+          while (y0 < h * 0.40 && rowScores[y0] < minRowScore) y0++;
+          while (y1 > h * 0.60 && rowScores[y1] < minRowScore) y1--;
+        }
+
+        const bx = Math.max(0, x0);
+        const by = Math.max(0, y0);
+        const bw = Math.max(44, x1 - bx + 1);
+        const bh = Math.max(32, y1 - by + 1);
+        const useRedChannel = (yellowHits + redHits) > plateBrightHits * 0.32;
+
+        return { bx, by, bw, bh, useRedChannel };
+      }
+
+      // ปรับแสงอัตโนมัติ (2%-98% Auto-Levels) + แปลงขาว-ดำ Otsu แก้ปัญหาภาพมืดจัดและแสงจ้า
+      function binarizeCanvasRegion(canvas, useRedDominant = false) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const imgData = ctx.getImageData(0, 0, w, h);
         const px = imgData.data;
-        const rawGray = new Uint8Array(targetW * targetH);
-        const smoothGray = new Uint8Array(targetW * targetH);
+        const rawGray = new Uint8Array(w * h);
+        const smoothGray = new Uint8Array(w * h);
 
         for (let p = 0, i = 0; p < rawGray.length; p++, i += 4) {
-          rawGray[p] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+          rawGray[p] = useRedDominant
+            ? ((px[i] * 175 + px[i + 1] * 71 + px[i + 2] * 10) >> 8)
+            : ((px[i] * 90 + px[i + 1] * 145 + px[i + 2] * 21) >> 8);
         }
 
-        // ลดจุดรบกวนพื้นถนน/กรวดรอบป้าย (3x3 Box Denoise) ก่อนแบ่งขาว-ดำ
-        const hist = new Uint32Array(256);
-        const xMin = Math.floor(targetW * 0.12);
-        const xMax = Math.ceil(targetW * 0.88);
-        const yMin = Math.floor(targetH * 0.12);
-        const yMax = Math.ceil(targetH * 0.88);
+        const rawHist = new Uint32Array(256);
+        const xMin = Math.floor(w * 0.08);
+        const xMax = Math.ceil(w * 0.92);
+        const yMin = Math.floor(h * 0.08);
+        const yMax = Math.ceil(h * 0.92);
         let centerCount = 0;
 
-        for (let y = 0; y < targetH; y++) {
-          for (let x = 0; x < targetW; x++) {
-            const p = y * targetW + x;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const p = y * w + x;
             let g = rawGray[p];
-            if (x > 0 && x < targetW - 1 && y > 0 && y < targetH - 1) {
+            if (x > 0 && x < w - 1 && y > 0 && y < h - 1) {
               g = Math.round((
-                rawGray[p - targetW - 1] + rawGray[p - targetW] + rawGray[p - targetW + 1] +
+                rawGray[p - w - 1] + rawGray[p - w] + rawGray[p - w + 1] +
                 rawGray[p - 1] + (rawGray[p] << 1) + rawGray[p + 1] +
-                rawGray[p + targetW - 1] + rawGray[p + targetW] + rawGray[p + targetW + 1]
+                rawGray[p + w - 1] + rawGray[p + w] + rawGray[p + w + 1]
               ) / 10);
             }
             g = Math.max(0, Math.min(255, g));
             smoothGray[p] = g;
             if (x >= xMin && x < xMax && y >= yMin && y < yMax) {
-              hist[g]++;
+              rawHist[g]++;
               centerCount++;
             }
           }
         }
 
-        // คำนวณ Otsu Threshold จากโซนกลาง 75% และจำกัดช่วงที่ปลอดภัยไม่ให้ภาพดำหรือขาวทั้งแผ่น
+        // 1) Percentile Auto-Levels Contrast Stretching (2% - 98%) ช่วยกู้ภาพถ่ายในที่มืดหรือแสงจ้า
+        let lowVal = 0;
+        let highVal = 255;
+        if (centerCount > 0) {
+          const lowTarget = centerCount * 0.02;
+          const highTarget = centerCount * 0.98;
+          let acc = 0;
+          for (let t = 0; t < 256; t++) {
+            acc += rawHist[t];
+            if (acc >= lowTarget) {
+              lowVal = t;
+              break;
+            }
+          }
+          acc = 0;
+          for (let t = 0; t < 256; t++) {
+            acc += rawHist[t];
+            if (acc >= highTarget) {
+              highVal = t;
+              break;
+            }
+          }
+        }
+
+        const hist = new Uint32Array(256);
+        const span = highVal - lowVal;
+        if (span > 24 && span < 245) {
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const p = y * w + x;
+              const stretched = Math.max(0, Math.min(255, Math.round(((smoothGray[p] - lowVal) * 255) / span)));
+              smoothGray[p] = stretched;
+              if (x >= xMin && x < xMax && y >= yMin && y < yMax) {
+                hist[stretched]++;
+              }
+            }
+          }
+        } else {
+          hist.set(rawHist);
+        }
+
+        // 2) คำนวณ Otsu Threshold บนภาพที่ปรับช่วงแสงแล้ว
         let sum = 0;
         for (let t = 0; t < 256; t++) sum += t * hist[t];
         let sumB = 0;
@@ -2670,7 +2842,9 @@
             threshold = t;
           }
         }
-        threshold = Math.max(45, Math.min(215, threshold));
+
+        threshold = Math.max(45, Math.min(210, Math.round(threshold * 0.92)));
+
         for (let p = 0, i = 0; p < smoothGray.length; p++, i += 4) {
           const val = smoothGray[p] < threshold ? 0 : 255;
           px[i] = val;
@@ -2678,23 +2852,194 @@
           px[i + 2] = val;
           px[i + 3] = 255;
         }
-        ctx.putImageData(imgData, pad, pad);
+        ctx.putImageData(imgData, 0, 0);
+      }
 
+      function drawThumbPreview(sourceCanvas) {
         const tctx = el.roiThumb.getContext("2d");
         tctx.fillStyle = "#080b0d";
         tctx.fillRect(0, 0, el.roiThumb.width, el.roiThumb.height);
-        const scale = Math.min(el.roiThumb.width / wc.width, el.roiThumb.height / wc.height);
-        const dw = wc.width * scale;
-        const dh = wc.height * scale;
-        tctx.drawImage(wc, (el.roiThumb.width - dw) / 2, (el.roiThumb.height - dh) / 2, dw, dh);
-
-        return wc;
+        const scale = Math.min(el.roiThumb.width / sourceCanvas.width, el.roiThumb.height / sourceCanvas.height);
+        const dw = sourceCanvas.width * scale;
+        const dh = sourceCanvas.height * scale;
+        tctx.drawImage(sourceCanvas, (el.roiThumb.width - dw) / 2, (el.roiThumb.height - dh) / 2, dw, dh);
       }
 
-      async function recognizeWithMultiPass(canvas) {
-        // รอบที่ 1: โหมด Single Block (PSM 6) — เร็วและแม่นยำกับป้ายรถยนต์ 2 บรรทัด
-        await state.ocrWorker.setParameters({ tessedit_pageseg_mode: "6" });
-        const res1 = await state.ocrWorker.recognize(canvas);
+      function buildMoto3Canvases(wc, bx, by, bw, bh, useRedChannel) {
+        const pad = 16;
+        const bandW = 320;
+        const bandH = 110;
+
+        const topC = el.bandTopCanvas;
+        topC.width = bandW + pad * 2;
+        topC.height = bandH + pad * 2;
+        const tCtx = topC.getContext("2d", { willReadFrequently: true });
+        tCtx.fillStyle = "#ffffff";
+        tCtx.fillRect(0, 0, topC.width, topC.height);
+        tCtx.drawImage(
+          wc,
+          bx + Math.round(bw * 0.04),
+          by + Math.round(bh * 0.05),
+          Math.round(bw * 0.92),
+          Math.round(bh * 0.36),
+          pad,
+          pad,
+          bandW,
+          bandH
+        );
+        tCtx.fillRect(pad, pad, Math.round(bandW * 0.24), Math.round(bandH * 0.22));
+        tCtx.fillRect(pad + Math.round(bandW * 0.78), pad, Math.round(bandW * 0.22), Math.round(bandH * 0.25));
+        binarizeCanvasRegion(topC, useRedChannel);
+
+        const botC = el.bandBotCanvas;
+        botC.width = bandW + pad * 2;
+        botC.height = bandH + pad * 2;
+        const bCtx = botC.getContext("2d", { willReadFrequently: true });
+        bCtx.fillStyle = "#ffffff";
+        bCtx.fillRect(0, 0, botC.width, botC.height);
+        bCtx.drawImage(
+          wc,
+          bx + Math.round(bw * 0.04),
+          by + Math.round(bh * 0.61),
+          Math.round(bw * 0.92),
+          Math.round(bh * 0.35),
+          pad,
+          pad,
+          bandW,
+          bandH
+        );
+        bCtx.fillRect(pad + Math.round(bandW * 0.80), pad, Math.round(bandW * 0.20), Math.round(bandH * 0.32));
+        binarizeCanvasRegion(botC, useRedChannel);
+
+        const previewC = document.createElement("canvas");
+        previewC.width = topC.width;
+        previewC.height = topC.height + botC.height;
+        const pCtx = previewC.getContext("2d");
+        pCtx.drawImage(topC, 0, 0);
+        pCtx.drawImage(botC, 0, topC.height);
+        drawThumbPreview(previewC);
+
+        return { topCanvas: topC, botCanvas: botC };
+      }
+
+      function buildCarSingleCanvas(wc, bx, by, bw, bh, useRedChannel) {
+        const pad = 18;
+        const mainW = 420;
+        const mainH = 128;
+
+        const topC = el.bandTopCanvas;
+        topC.width = mainW + pad * 2;
+        topC.height = mainH + pad * 2;
+        const mCtx = topC.getContext("2d", { willReadFrequently: true });
+        mCtx.fillStyle = "#ffffff";
+        mCtx.fillRect(0, 0, topC.width, topC.height);
+        mCtx.drawImage(
+          wc,
+          bx + Math.round(bw * 0.03),
+          by + Math.round(bh * 0.14),
+          Math.round(bw * 0.94),
+          Math.round(bh * 0.54),
+          pad,
+          pad,
+          mainW,
+          mainH
+        );
+        binarizeCanvasRegion(topC, useRedChannel);
+        drawThumbPreview(topC);
+
+        return topC;
+      }
+
+      function preparePlateProbe(sourceEl, sw, sh) {
+        const { rx, ry, rw, rh } = getScanCropRect(sourceEl, sw, sh);
+
+        const probeW = 440;
+        const probeH = Math.max(140, Math.min(480, Math.round((rh / rw) * probeW)));
+        const wc = el.workCanvas;
+        wc.width = probeW;
+        wc.height = probeH;
+        const wctx = wc.getContext("2d", { willReadFrequently: true });
+
+        wctx.fillStyle = "#ffffff";
+        wctx.fillRect(0, 0, probeW, probeH);
+        wctx.save();
+        wctx.translate(probeW / 2, probeH / 2);
+        if (sourceEl !== el.previewImg && state.hasOrientationSensor && Math.abs(state.signedTiltDeg) > 1 && Math.abs(state.signedTiltDeg) <= 15) {
+          wctx.rotate((-state.signedTiltDeg * Math.PI) / 180);
+        }
+        wctx.drawImage(sourceEl, rx, ry, rw, rh, -probeW / 2, -probeH / 2, probeW, probeH);
+        wctx.restore();
+
+        const box = detectPlateBoundingBox(wctx, probeW, probeH);
+        const plateAspect = box.bw / box.bh;
+        return { wc, ...box, plateAspect };
+      }
+
+      async function runMoto3OcrPass(probe) {
+        const { topCanvas, botCanvas } = buildMoto3Canvases(
+          probe.wc,
+          probe.bx,
+          probe.by,
+          probe.bw,
+          probe.bh,
+          probe.useRedChannel
+        );
+
+        await state.ocrWorker.setParameters({
+          tessedit_pageseg_mode: "7",
+          tessedit_char_whitelist: ""
+        });
+        const topRes = await state.ocrWorker.recognize(topCanvas);
+        const rawTop = String(topRes?.data?.text || "").replace(/\s+/g, "").replace(/[lI]/g, "1");
+        let prefixPart = "";
+        const topMatch = rawTop.match(/([1-9]?[ก-ฮA-Za-z]{2,3})/);
+        if (topMatch) {
+          const lead = topMatch[1].match(/^[1-9]/) ? topMatch[1][0] : "";
+          const letters = mapLatinCharsToThaiConsonants(topMatch[1].replace(/^[1-9]/, ""));
+          if (letters.length >= 2 && letters.length <= 3) {
+            prefixPart = `${lead}${letters}`;
+          }
+        }
+
+        await state.ocrWorker.setParameters({
+          tessedit_pageseg_mode: "7",
+          tessedit_char_whitelist: "0123456789"
+        });
+        const botRes = await state.ocrWorker.recognize(botCanvas);
+        await state.ocrWorker.setParameters({ tessedit_char_whitelist: "" });
+
+        const digitsOnly = String(botRes?.data?.text || "").replace(/\D/g, "");
+        const numMatch = digitsOnly.match(/(\d{1,4})/);
+        const numPart = numMatch ? numMatch[1] : "";
+
+        if (prefixPart && numPart) {
+          const combined = cleanPlate(`${prefixPart}${numPart}`);
+          const avgConf = Math.max(
+            state.minConfidence,
+            (Number(topRes?.data?.confidence || 60) + Number(botRes?.data?.confidence || 70)) / 2
+          );
+          if (combined) {
+            return { plate: combined, conf: avgConf };
+          }
+        }
+        return { plate: "", conf: 0 };
+      }
+
+      async function runCarSingleOcrPass(probe) {
+        const mainCanvas = buildCarSingleCanvas(
+          probe.wc,
+          probe.bx,
+          probe.by,
+          probe.bw,
+          probe.bh,
+          probe.useRedChannel
+        );
+
+        await state.ocrWorker.setParameters({
+          tessedit_pageseg_mode: "7",
+          tessedit_char_whitelist: ""
+        });
+        const res1 = await state.ocrWorker.recognize(mainCanvas);
         const lines1 = extractCleanLinesFromOcr(res1?.data);
         const plate1 = cleanPlate(lines1);
         const conf1 = Number(res1?.data?.confidence || 0);
@@ -2703,9 +3048,8 @@
           return { plate: plate1, conf: conf1 };
         }
 
-        // รอบที่ 2: โหมด Sparse Multi-Line (PSM 11) — จับป้ายมอเตอร์ไซค์ 3 บรรทัด และป้ายเหลืองที่แยกบรรทัดชัด
-        await state.ocrWorker.setParameters({ tessedit_pageseg_mode: "11" });
-        const res2 = await state.ocrWorker.recognize(canvas);
+        await state.ocrWorker.setParameters({ tessedit_pageseg_mode: "6" });
+        const res2 = await state.ocrWorker.recognize(mainCanvas);
         const lines2 = extractCleanLinesFromOcr(res2?.data);
         const plate2 = cleanPlate(lines2);
         const conf2 = Number(res2?.data?.confidence || 0);
@@ -2714,6 +3058,29 @@
           return { plate: plate2, conf: conf2 };
         }
         return { plate: plate1, conf: conf1 };
+      }
+
+      async function recognizeAdaptivePlate(probe, allowFallbackMode) {
+        const preferMoto3 = probe.plateAspect < 1.50;
+        const primary = preferMoto3
+          ? await runMoto3OcrPass(probe)
+          : await runCarSingleOcrPass(probe);
+
+        if (primary.plate && primary.conf >= state.minConfidence) {
+          return primary;
+        }
+
+        // หากสัดส่วนป้ายก้ำกึ่ง (เช่น ป้ายรถยนต์ในกรอบสี่เหลี่ยม หรือป้ายมอเตอร์ไซค์ขอบกว้าง) ให้ลองสลับอีกโหมดอัตโนมัติ
+        if (allowFallbackMode) {
+          const secondary = preferMoto3
+            ? await runCarSingleOcrPass(probe)
+            : await runMoto3OcrPass(probe);
+          if (secondary.plate && (!primary.plate || secondary.conf > primary.conf)) {
+            return secondary;
+          }
+        }
+
+        return primary;
       }
 
       async function analyzeFrame(sourceEl, forceBypassMotion = false) {
@@ -2753,11 +3120,24 @@
         const t0 = performance.now();
 
         try {
-          const processedCanvas = preprocessPlateCanvas(sourceEl, sw, sh);
-          const { plate, conf } = await recognizeWithMultiPass(processedCanvas);
+          const probe = preparePlateProbe(sourceEl, sw, sh);
+          const { plate, conf } = await recognizeAdaptivePlate(probe, forceBypassMotion);
           const elapsedMs = Math.round(performance.now() - t0);
 
           if (plate && conf >= state.minConfidence) {
+            const nowMs = Date.now();
+
+            // โหมดเดินตรวจอัตโนมัติ: ยืนยันเลขตรงกัน 2 เฟรม (หรือความแม่นยำ >= 82%) เพื่อกันอ่านมั่วขณะแกว่งมือ
+            if (!forceBypassMotion && state.doubleFrameConfirm && conf < 82) {
+              const prev = state.pendingCandidate;
+              if (!prev || prev.plate !== plate || (nowMs - prev.firstSeenMs) > 3200) {
+                state.pendingCandidate = { plate, conf, firstSeenMs: nowMs };
+                el.telemetryMsg.textContent = `กำลังยืนยันเลขทะเบียน ${plate}...`;
+                return;
+              }
+            }
+
+            state.pendingCandidate = null;
             const srcLabel = sourceEl === el.previewImg ? "Image Upload" : "Patrol Cam";
             registerPlate(plate, conf, forceBypassMotion, srcLabel, elapsedMs);
           } else if (forceBypassMotion) {
@@ -2784,6 +3164,15 @@
         }
 
         try {
+          // ส่งซ้ำรายการในเครื่องที่ค้างส่ง (เช่น ช่วง รปภ. เดินเข้าจุดอับสัญญาณชั้นใต้ดิน) อัตโนมัติ
+          const unsyncedLocal = state.logs.filter((item) => item.syncStatus === "error").slice(0, 5);
+          for (const item of unsyncedLocal) {
+            const retryStatus = await syncRecordToSheets(item);
+            if (retryStatus === "synced") {
+              item.syncStatus = "synced";
+            }
+          }
+
           const sep = state.webhookUrl.includes("?") ? "&" : "?";
           const url = `${state.webhookUrl}${sep}action=list&_t=${Date.now()}`;
           const res = await fetch(url, { method: "GET", mode: "cors", cache: "no-store" });
@@ -2806,7 +3195,7 @@
               };
             });
 
-            const pendingLocal = state.logs.filter((item) => item.syncStatus === "pending");
+            const pendingLocal = state.logs.filter((item) => item.syncStatus === "pending" || item.syncStatus === "error");
             const merged = [...pendingLocal];
 
             remoteRecords.forEach((rem) => {
@@ -3084,7 +3473,7 @@
             statusTag.textContent = "Sheets สำเร็จ";
           } else if (item.syncStatus === "error") {
             statusTag.classList.add("tag-err");
-            statusTag.textContent = "ส่งไม่สำเร็จ";
+            statusTag.textContent = "รอส่งซ้ำอัตโนมัติ";
           } else if (item.syncStatus === "pending") {
             statusTag.classList.add("tag-local");
             statusTag.textContent = "กำลังส่ง...";
@@ -3161,7 +3550,7 @@
       async function commitEditPlate() {
         const clean = cleanPlate(el.inputEditPlate.value);
         if (!clean) {
-          showToast("กรุณากรอกเลขทะเบียนให้ถูกต้อง (เช่น 1กข8899 หรือ 32-0394)");
+          showToast("กรุณากรอกเลขทะเบียนให้ถูกต้อง (เช่น 1กข8899, ก-1234 หรือ 32-0394)");
           return;
         }
         const rec = state.logs.find((r) => String(r.id) === String(state.editingId));
@@ -3269,7 +3658,8 @@
           state.cooldownSec = Number(el.cfgCooldown.value) || 30;
           state.intervalSec = Number(el.cfgInterval.value) || 0.8;
           state.motionThresholdPct = Number(el.cfgMotion.value) || 3;
-          state.minConfidence = Number(el.cfgConf.value) || 45;
+          state.minConfidence = Number(el.cfgConf.value) || 40;
+          state.doubleFrameConfirm = el.cfgDoubleConfirm ? el.cfgDoubleConfirm.checked : true;
           state.fullFrameScan = el.cfgFullFrame ? el.cfgFullFrame.checked : false;
           state.guardTiltLock = el.cfgTiltGuard ? el.cfgTiltGuard.checked : true;
           state.showRoi = el.cfgRoi.checked;
@@ -3283,6 +3673,7 @@
                 intervalSec: state.intervalSec,
                 motionThresholdPct: state.motionThresholdPct,
                 minConfidence: state.minConfidence,
+                doubleFrameConfirm: state.doubleFrameConfirm,
                 fullFrameScan: state.fullFrameScan,
                 guardTiltLock: state.guardTiltLock,
                 showRoi: state.showRoi,
@@ -3304,6 +3695,11 @@
           }
           showToast("กำลังส่งข้อมูลทดสอบไปยัง Google Sheets...");
           registerPlate("1กข8899", 99.9, true, "Test Sync");
+        });
+
+        el.btnZoom.addEventListener("click", () => {
+          state.zoomIdx = (state.zoomIdx + 1) % ZOOM_LEVELS.length;
+          applyZoomFactor(ZOOM_LEVELS[state.zoomIdx]);
         });
 
         el.btnTorch.addEventListener("click", toggleTorch);
@@ -3344,6 +3740,10 @@
             el.btnSnapNow.disabled = false;
             analyzeFrame(el.previewImg, true);
             URL.revokeObjectURL(url);
+          };
+          el.previewImg.onerror = () => {
+            URL.revokeObjectURL(url);
+            showToast("ไม่สามารถเปิดไฟล์รูปภาพนี้ได้ (รองรับ JPG, PNG, WEBP)");
           };
           el.previewImg.src = url;
           el.filePicker.value = "";
@@ -3408,6 +3808,12 @@
         el.btnEditClose.addEventListener("click", closeEditModal);
         el.btnEditCancel.addEventListener("click", closeEditModal);
         el.btnEditSave.addEventListener("click", commitEditPlate);
+        el.inputEditPlate.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitEditPlate();
+          }
+        });
 
         const handleAdminBadgeClick = () => {
           if (state.adminPassword) {
