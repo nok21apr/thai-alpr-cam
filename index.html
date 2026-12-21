@@ -1,0 +1,2118 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ระบบตรวจจับป้ายทะเบียนรถอัตโนมัติ (Thai ALPR Web)</title>
+  <!-- Tesseract.js สำหรับอ่านตัวอักษรไทยและอังกฤษบนเบราว์เซอร์ -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <style>
+    /* ==========================================================================
+       1. 3-TIER DESIGN SYSTEM TOKENS (Perpetuity Dark Slate & Teal Theme)
+       ========================================================================== */
+    :root {
+      /* Tier 1: Primitive Tokens (หลีกเลี่ยง #000000 และ #FFFFFF บริสุทธิ์) */
+      --color-slate-950: #0f1417;
+      --color-slate-900: #161d22;
+      --color-slate-850: #1e272e;
+      --color-slate-800: #27333c;
+      --color-slate-50:  #f8fafc;
+      --color-slate-300: #cbd5e1;
+      --color-slate-400: #94a3b8;
+      --color-teal-400:  #2dd4bf;
+      --color-teal-500:  #14b8a6;
+      --color-emerald-400: #34d399;
+      --color-amber-400: #fbbf24;
+      --color-rose-400:  #fb7185;
+      --color-oled-dim:  #070a0c;
+
+      /* Tier 2: Semantic Tokens */
+      --ui-bg: var(--color-slate-950);
+      --ui-surface: var(--color-slate-900);
+      --ui-surface-elevated: var(--color-slate-850);
+      --ui-text-main: var(--color-slate-50);
+      --ui-text-sub: var(--color-slate-300);
+      --ui-text-muted: var(--color-slate-400);
+      --ui-accent: var(--color-teal-400);
+      --ui-accent-strong: var(--color-teal-500);
+      --ui-border: rgba(255, 255, 255, 0.08);
+      --ui-border-strong: rgba(45, 212, 191, 0.35);
+      --ui-focus: var(--color-teal-400);
+      --success: var(--color-emerald-400);
+      --warning: var(--color-amber-400);
+      --danger: var(--color-rose-400);
+
+      /* Tier 3: Component Tokens */
+      --btn-primary-bg: var(--ui-accent);
+      --btn-primary-text: var(--color-slate-950);
+      --btn-secondary-bg: var(--ui-surface-elevated);
+      --btn-secondary-text: var(--ui-text-main);
+      --card-bg: var(--ui-surface);
+      --card-border: 1px solid var(--ui-border);
+      --scanner-frame-color: var(--ui-accent);
+      --nav-height: 68px;
+      --header-height: 60px;
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --shadow-elevated: 0 12px 32px -8px rgba(4, 10, 14, 0.65);
+    }
+
+    /* ==========================================================================
+       2. BASE, RESET & THAI TYPOGRAPHY RESILIENCE
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100dvh;
+      background-color: var(--ui-bg);
+      color: var(--ui-text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Sarabun", "Noto Sans Thai", "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.55; /* ป้องกันสระบน/วรรณยุกต์ไทยถูกตัด */
+      letter-spacing: normal;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4 {
+      margin: 0;
+      line-height: 1.28;
+      letter-spacing: normal;
+      font-weight: 700;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--ui-focus);
+      outline-offset: 2px;
+    }
+
+    button, input {
+      font-family: inherit;
+      font-size: 1rem;
+    }
+
+    /* ==========================================================================
+       3. APP SHELL & RESPONSIVE LAYOUT (Mobile-First -> Desktop Split)
+       ========================================================================== */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 12px) + 12px);
+    }
+
+    .top-bar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      min-height: var(--header-height);
+      padding: 10px 16px;
+      background: rgba(15, 20, 23, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: rgba(45, 212, 191, 0.14);
+      border: 1px solid var(--ui-border-strong);
+      color: var(--ui-accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 1.05rem;
+      color: var(--ui-text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      color: var(--ui-text-muted);
+      display: block;
+    }
+
+    .status-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--ui-surface-elevated);
+      border: var(--card-border);
+      color: var(--ui-text-sub);
+      line-height: 1.4;
+    }
+
+    .pill-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ui-text-muted);
+      flex-shrink: 0;
+    }
+
+    .pill.active .pill-dot {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .pill.warn .pill-dot {
+      background: var(--warning);
+    }
+
+    .main-container {
+      width: 100%;
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      flex: 1;
+    }
+
+    /* แสดงผลแบบ Tab บนมือถือ/แท็บเล็ต (< 1024px) */
+    .view-panel {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .view-panel.is-active {
+      display: flex;
+    }
+
+    /* Desktop Split-Screen (>= 1024px) */
+    @media (min-width: 1024px) {
+      .app-shell {
+        padding-bottom: 24px;
+      }
+      .bottom-nav {
+        display: none !important;
+      }
+      .main-container {
+        grid-template-columns: 1.05fr 0.95fr;
+        align-items: start;
+        padding: 20px;
+        gap: 20px;
+      }
+      #panel-scanner {
+        display: flex !important;
+        position: sticky;
+        top: 76px;
+      }
+      .desktop-right-col {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      #panel-logs, #panel-settings {
+        display: flex !important;
+      }
+    }
+
+    /* ==========================================================================
+       4. CARDS, BUTTONS & FORM CONTROLS (WCAG 2.2 AA Touch Targets >= 48px)
+       ========================================================================== */
+    .card {
+      background: var(--card-bg);
+      border: var(--card-border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 1.05rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      min-height: 48px;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      border: var(--card-border);
+      background: var(--btn-secondary-bg);
+      color: var(--btn-secondary-text);
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease;
+      user-select: none;
+      text-align: center;
+      line-height: 1.35;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      border-color: transparent;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--ui-accent-strong);
+    }
+
+    .btn-danger {
+      background: rgba(251, 113, 133, 0.14);
+      color: var(--danger);
+      border-color: rgba(251, 113, 133, 0.35);
+    }
+
+    .btn-sm {
+      min-height: 40px;
+      padding: 6px 12px;
+      font-size: 0.88rem;
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 359px) {
+      .btn-grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ==========================================================================
+       5. CAMERA VIEWPORT & ROI GUIDE BOX
+       ========================================================================== */
+    .viewport-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      min-height: 230px;
+      max-height: 52dvh;
+      background: var(--color-slate-950);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    #camera-video, #preview-image {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #preview-image {
+      display: none;
+      object-fit: contain;
+      background: var(--color-slate-950);
+    }
+
+    /* กรอบเล็งป้ายทะเบียน (ROI Overlay) */
+    .roi-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: radial-gradient(ellipse 68% 42% at 50% 50%, transparent 62%, rgba(10, 15, 18, 0.58) 100%);
+    }
+
+    .roi-box {
+      position: relative;
+      width: min(76%, 360px);
+      height: 36%;
+      min-height: 76px;
+      border: 1.5px dashed rgba(45, 212, 191, 0.55);
+      border-radius: 12px;
+      box-shadow: 0 0 0 1px rgba(15, 20, 23, 0.5);
+    }
+
+    .roi-corner {
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-color: var(--scanner-frame-color);
+      border-style: solid;
+    }
+    .roi-corner.tl { top: -2px; left: -2px; border-width: 3px 0 0 3px; border-top-left-radius: 10px; }
+    .roi-corner.tr { top: -2px; right: -2px; border-width: 3px 3px 0 0; border-top-right-radius: 10px; }
+    .roi-corner.bl { bottom: -2px; left: -2px; border-width: 0 0 3px 3px; border-bottom-left-radius: 10px; }
+    .roi-corner.br { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; border-bottom-right-radius: 10px; }
+
+    .scan-beam {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--ui-accent), transparent);
+      box-shadow: 0 0 10px var(--ui-accent);
+      top: 15%;
+      opacity: 0;
+    }
+
+    .is-scanning .scan-beam {
+      opacity: 1;
+      animation: scanSweep 2.2s ease-in-out infinite;
+    }
+
+    @keyframes scanSweep {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(62px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .is-scanning .scan-beam {
+        animation: none;
+        top: 50%;
+      }
+      .btn, .toast, .modal-card {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+
+    .roi-label {
+      margin-top: 8px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(15, 20, 23, 0.82);
+      color: var(--ui-accent);
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid rgba(45, 212, 191, 0.3);
+    }
+
+    /* Camera Error / Idle State Overlay */
+    .viewport-state {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 20, 23, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      gap: 10px;
+      z-index: 5;
+    }
+
+    .viewport-state[hidden] {
+      display: none;
+    }
+
+    /* OCR Engine Loading Skeleton */
+    .ocr-progress-box {
+      background: var(--ui-surface-elevated);
+      border: var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ocr-progress-box[hidden] {
+      display: none;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: var(--color-slate-950);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 15%;
+      background: linear-gradient(90deg, var(--ui-accent-strong), var(--ui-accent));
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    /* Live Detection Readout Strip */
+    .live-readout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      background: var(--ui-surface-elevated);
+      border: var(--card-border);
+      border-radius: var(--radius-md);
+      flex-wrap: wrap;
+    }
+
+    .plate-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 10px;
+      background: var(--color-slate-950);
+      border: 1.5px solid var(--ui-border-strong);
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--ui-accent);
+      min-height: 44px;
+      line-height: 1.4;
+    }
+
+    .roi-preview-thumb {
+      width: 96px;
+      height: 44px;
+      border-radius: 8px;
+      border: var(--card-border);
+      background: var(--color-slate-950);
+      object-fit: contain;
+    }
+
+    /* ==========================================================================
+       6. KPI SUMMARY & LOG LIST / TABLE
+       ========================================================================== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 400px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .kpi-item {
+      background: var(--ui-surface-elevated);
+      border: var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+    }
+
+    .kpi-label {
+      font-size: 0.8rem;
+      color: var(--ui-text-muted);
+      display: block;
+    }
+
+    .kpi-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--ui-text-main);
+      margin-top: 2px;
+      display: block;
+      word-break: break-word;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .input-field {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: var(--color-slate-950);
+      color: var(--ui-text-main);
+      line-height: 1.5;
+    }
+
+    .input-field::placeholder {
+      color: var(--ui-text-muted);
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .form-label {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--ui-text-sub);
+    }
+
+    .form-hint {
+      font-size: 0.8rem;
+      color: var(--ui-text-muted);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      cursor: pointer;
+      color: var(--ui-text-sub);
+      font-size: 0.92rem;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--ui-accent);
+      flex-shrink: 0;
+    }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+
+    .log-item {
+      background: var(--ui-surface-elevated);
+      border: var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .log-plate {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--ui-text-main);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .log-meta {
+      font-size: 0.82rem;
+      color: var(--ui-text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sync-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .sync-ok {
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--success);
+    }
+
+    .sync-local {
+      background: rgba(251, 191, 36, 0.14);
+      color: var(--warning);
+    }
+
+    .sync-err {
+      background: rgba(251, 113, 133, 0.14);
+      color: var(--danger);
+    }
+
+    .empty-state {
+      padding: 28px 16px;
+      text-align: center;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      border-radius: var(--radius-md);
+      color: var(--ui-text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* ==========================================================================
+       7. MOBILE THUMB-ZONE BOTTOM NAVIGATION
+       ========================================================================== */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      min-height: var(--nav-height);
+      padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 4px));
+      background: rgba(22, 29, 34, 0.94);
+      backdrop-filter: blur(14px);
+      border-top: var(--card-border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .nav-tab {
+      min-height: 48px;
+      border: none;
+      background: transparent;
+      color: var(--ui-text-muted);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .nav-tab.is-active {
+      color: var(--ui-accent);
+      background: rgba(45, 212, 191, 0.12);
+    }
+
+    .nav-badge {
+      position: absolute;
+      top: 4px;
+      right: 22%;
+      background: var(--ui-accent);
+      color: var(--color-slate-950);
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      line-height: 1.3;
+    }
+
+    /* ==========================================================================
+       8. OLED DIMMER OVERLAY, MODAL & TOAST
+       ========================================================================== */
+    .oled-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: var(--color-oled-dim);
+      color: var(--ui-text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .oled-overlay[hidden] {
+      display: none;
+    }
+
+    .oled-clock {
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: rgba(203, 213, 225, 0.45);
+    }
+
+    .oled-stat {
+      font-size: 1rem;
+      color: rgba(45, 212, 191, 0.55);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(8, 12, 15, 0.78);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    @media (min-width: 640px) {
+      .modal-backdrop {
+        align-items: center;
+      }
+    }
+
+    .modal-backdrop[hidden] {
+      display: none;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--ui-surface);
+      border: var(--card-border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .toast-region {
+      position: fixed;
+      top: 72px;
+      right: 16px;
+      left: 16px;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      pointer-events: auto;
+      max-width: 460px;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: var(--ui-surface-elevated);
+      border: 1px solid var(--ui-border-strong);
+      color: var(--ui-text-main);
+      box-shadow: var(--shadow-elevated);
+      font-size: 0.92rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="6" width="18" height="12" rx="2"></rect>
+            <path d="M7 12h10"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Thai ALPR Scanner</h1>
+          <span class="brand-sub">ตรวจจับป้ายทะเบียนอัตโนมัติ &bull; Google Sheets</span>
+        </div>
+      </div>
+
+      <div class="status-pills" aria-live="polite">
+        <span id="wakelock-pill" class="pill" title="สถานะการเปิดหน้าจอตลอดเวลา">
+          <span class="pill-dot"></span>
+          <span id="wakelock-text">จอเปิดตลอดเวลา: ปิด</span>
+        </span>
+        <span id="ocr-pill" class="pill warn">
+          <span class="pill-dot"></span>
+          <span id="ocr-pill-text">กำลังเตรียม OCR...</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-container">
+      <!-- PANEL 1: กล้องสแกน (Scanner) -->
+      <section id="panel-scanner" class="view-panel is-active" aria-label="หน้าจอสแกนป้ายทะเบียน">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+              </svg>
+              กล้องตรวจจับป้ายทะเบียน
+            </h2>
+            <button type="button" id="btn-oled-dim" class="btn btn-sm" aria-label="เปิดโหมดหรี่จอประหยัดพลังงาน">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              หรี่จอประหยัดไฟ
+            </button>
+          </div>
+
+          <!-- แถบโหลด OCR Engine -->
+          <div id="ocr-loading-box" class="ocr-progress-box" role="status" aria-live="polite">
+            <div style="display:flex; justify-content:space-between; font-size:0.86rem;">
+              <span id="ocr-status-detail">กำลังดาวน์โหลดโมเดลอ่านภาษาไทย (ครั้งแรกอาจใช้เวลา 10-20 วินาที)...</span>
+              <span id="ocr-percent" class="tabular">15%</span>
+            </div>
+            <div class="progress-track">
+              <div id="ocr-progress-fill" class="progress-fill"></div>
+            </div>
+          </div>
+
+          <!-- พื้นที่แสดงภาพกล้องและกรอบ ROI -->
+          <div id="viewport-wrapper" class="viewport-wrapper" style="margin-top: 10px;">
+            <video id="camera-video" playsinline muted autoplay></video>
+            <img id="preview-image" alt="ภาพป้ายทะเบียนที่อัปโหลดเพื่อประมวลผล" />
+
+            <!-- กรอบเล็งป้ายทะเบียน (ROI Guide) -->
+            <div class="roi-overlay">
+              <div class="roi-box">
+                <span class="roi-corner tl"></span>
+                <span class="roi-corner tr"></span>
+                <span class="roi-corner bl"></span>
+                <span class="roi-corner br"></span>
+                <div class="scan-beam"></div>
+              </div>
+              <span class="roi-label">กรอบเล็งป้ายทะเบียน (จัดป้ายให้อยู่ในกรอบ)</span>
+            </div>
+
+            <!-- หน้าจอแจ้งสถานะกล้อง / ข้อผิดพลาด -->
+            <div id="viewport-state" class="viewport-state">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--ui-accent)" stroke-width="1.8" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+              </svg>
+              <h3 id="state-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
+              <p id="state-desc" style="margin:0; font-size:0.88rem; color:var(--ui-text-muted); max-width:340px;">
+                กดปุ่ม "เปิดกล้องสแกน" ด้านล่าง ระบบจะเปิดหน้าจอค้างไว้อัตโนมัติและสแกนเฉพาะเมื่อมีรถเคลื่อนผ่านกรอบ
+              </p>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
+                <button type="button" id="btn-state-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
+                <button type="button" id="btn-state-upload" class="btn btn-sm">อัปโหลดรูปภาพ</button>
+                <button type="button" id="btn-state-sim" class="btn btn-sm">จำลองรถผ่าน</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- แถบแสดงผลอ่านล่าสุด & ภาพตัดเฉพาะป้าย (ROI Crop) -->
+          <div class="live-readout" style="margin-top: 12px;">
+            <div>
+              <span style="font-size:0.78rem; color:var(--ui-text-muted); display:block;">ทะเบียนที่ตรวจพบล่าสุด</span>
+              <div id="latest-plate-badge" class="plate-badge" aria-live="polite">ยังไม่มีข้อมูล</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div style="text-align:right;">
+                <span style="font-size:0.76rem; color:var(--ui-text-muted); display:block;">ภาพในกรอบ (ROI)</span>
+                <span id="motion-status-text" style="font-size:0.78rem; color:var(--ui-text-sub);">รอการเคลื่อนไหว</span>
+              </div>
+              <canvas id="roi-thumb-canvas" class="roi-preview-thumb" width="160" height="72" aria-label="ภาพตัวอย่างกรอบป้ายทะเบียน"></canvas>
+            </div>
+          </div>
+
+          <!-- ปุ่มควบคุมหลัก (Thumb-Friendly >= 48px) -->
+          <div class="btn-grid-2" style="margin-top: 12px;">
+            <button type="button" id="btn-toggle-camera" class="btn btn-primary">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span id="btn-toggle-camera-text">เปิดกล้องสแกน</span>
+            </button>
+
+            <button type="button" id="btn-manual-snap" class="btn" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              สแกนทันที 1 ครั้ง
+            </button>
+
+            <button type="button" id="btn-upload-trigger" class="btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              อัปโหลดรูปภาพ
+            </button>
+
+            <button type="button" id="btn-simulate" class="btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"></path>
+                <polygon points="12 15 17 21 7 21 12 15"></polygon>
+              </svg>
+              จำลองรถผ่าน
+            </button>
+          </div>
+
+          <input type="file" id="file-input" accept="image/*" class="sr-only" />
+        </div>
+      </section>
+
+      <!-- คอลัมน์ขวาสำหรับ Desktop (รวม ประวัติบันทึก + ตั้งค่า) -->
+      <div class="desktop-right-col">
+        <!-- PANEL 2: ประวัติบันทึก (Logs & KPIs) -->
+        <section id="panel-logs" class="view-panel" aria-label="ประวัติการตรวจจับป้ายทะเบียน">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                ประวัติการตรวจจับ
+              </h2>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="btn-export-csv" class="btn btn-primary btn-sm">ส่งออก CSV</button>
+                <button type="button" id="btn-clear-logs" class="btn btn-danger btn-sm">ล้างรายการ</button>
+              </div>
+            </div>
+
+            <!-- KPIs -->
+            <div class="kpi-grid" style="margin-bottom: 14px;">
+              <div class="kpi-item">
+                <span class="kpi-label">ตรวจพบทั้งหมด</span>
+                <span id="kpi-total" class="kpi-value tabular">0</span>
+              </div>
+              <div class="kpi-item">
+                <span class="kpi-label">ส่งเข้า Sheets สำเร็จ</span>
+                <span id="kpi-synced" class="kpi-value tabular" style="color:var(--success);">0</span>
+              </div>
+              <div class="kpi-item">
+                <span class="kpi-label">ความแม่นยำเฉลี่ย</span>
+                <span id="kpi-avg-conf" class="kpi-value tabular">—</span>
+              </div>
+            </div>
+
+            <!-- ช่องค้นหา -->
+            <div class="search-row" style="margin-bottom: 12px;">
+              <label for="search-plate" class="sr-only">ค้นหาเลขทะเบียนรถ</label>
+              <input type="search" id="search-plate" class="input-field" placeholder="ค้นหาเลขทะเบียน เช่น 1กข, 1234..." />
+            </div>
+
+            <!-- รายการประวัติ -->
+            <div id="log-list" class="log-list" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- PANEL 3: ตั้งค่าระบบ (Settings & Google Sheets) -->
+        <section id="panel-settings" class="view-panel" aria-label="ตั้งค่าการเชื่อมต่อและระบบสแกน">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+                ตั้งค่า Google Sheets & การสแกน
+              </h2>
+            </div>
+
+            <div class="form-group">
+              <label for="input-webhook" class="form-label">Google Apps Script Web App URL</label>
+              <input type="url" id="input-webhook" class="input-field" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+              <span class="form-hint">ส่งข้อมูล JSON { timestamp, plate, confidence } อัตโนมัติเมื่อตรวจพบป้ายทะเบียน</span>
+            </div>
+
+            <label class="checkbox-row" style="margin-bottom: 14px;">
+              <input type="checkbox" id="chk-remember-url" />
+              <span>จำ URL บนอุปกรณ์นี้ (บันทึกในเบราว์เซอร์เพื่อใช้งานครั้งถัดไป)</span>
+            </label>
+
+            <div class="btn-grid-2" style="margin-bottom: 16px;">
+              <button type="button" id="btn-save-settings" class="btn btn-primary">บันทึกการตั้งค่า</button>
+              <button type="button" id="btn-test-webhook" class="btn">ส่งข้อมูลทดสอบ</button>
+            </div>
+
+            <div class="btn-grid-2">
+              <div class="form-group">
+                <label for="input-cooldown" class="form-label">กันบันทึกซ้ำ (วินาที)</label>
+                <input type="number" id="input-cooldown" class="input-field tabular" min="5" max="3600" value="30" />
+              </div>
+              <div class="form-group">
+                <label for="input-interval" class="form-label">รอบตรวจจับ (วินาที)</label>
+                <input type="number" id="input-interval" class="input-field tabular" min="0.8" max="10" step="0.2" value="1.5" />
+              </div>
+            </div>
+
+            <div class="btn-grid-2">
+              <div class="form-group">
+                <label for="input-min-conf" class="form-label">ความแม่นยำขั้นต่ำ (%)</label>
+                <input type="number" id="input-min-conf" class="input-field tabular" min="10" max="95" value="45" />
+              </div>
+              <div class="form-group" style="justify-content:center;">
+                <label class="checkbox-row" style="margin-top: 18px;">
+                  <input type="checkbox" id="chk-sound" checked />
+                  <span>เสียงแจ้งเตือนเมื่อพบป้าย</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Mobile Thumb-Zone Bottom Navigation (< 1024px) -->
+    <nav class="bottom-nav" aria-label="เมนูหลัก">
+      <button type="button" class="nav-tab is-active" data-target="panel-scanner" aria-pressed="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+          <circle cx="12" cy="13" r="4"></circle>
+        </svg>
+        <span>กล้องสแกน</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-target="panel-logs" aria-pressed="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <line x1="8" y1="6" x2="21" y2="6"></line>
+          <line x1="8" y1="12" x2="21" y2="12"></line>
+          <line x1="8" y1="18" x2="21" y2="18"></line>
+          <line x1="3" y1="6" x2="3.01" y2="6"></line>
+          <line x1="3" y1="12" x2="3.01" y2="12"></line>
+          <line x1="3" y1="18" x2="3.01" y2="18"></line>
+        </svg>
+        <span>ประวัติบันทึก</span>
+        <span id="nav-log-badge" class="nav-badge tabular" hidden>0</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-target="panel-settings" aria-pressed="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>ตั้งค่า</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- OLED Dimmer Overlay (โหมดหรี่จอประหยัดพลังงานขณะสแกนต่อเนื่อง) -->
+  <div id="oled-overlay" class="oled-overlay" role="button" tabindex="0" aria-label="แตะที่ใดก็ได้เพื่อออกจากโหมดหรี่จอ" hidden>
+    <span style="font-size:0.85rem; letter-spacing:0.04em;">โหมดหรี่จอประหยัดพลังงาน &bull; กล้องกำลังทำงาน</span>
+    <div id="oled-clock" class="oled-clock tabular">00:00:00</div>
+    <div id="oled-stat" class="oled-stat tabular">ตรวจพบแล้ว 0 คัน &bull; ล่าสุด: —</div>
+    <span style="font-size:0.82rem; margin-top:14px; opacity:0.65;">แตะหน้าจอเพื่อกลับสู่โหมดปกติ</span>
+  </div>
+
+  <!-- Modal แก้ไขเลขทะเบียนที่อ่านผิดและส่งซ้ำเข้า Google Sheets -->
+  <div id="edit-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title" hidden>
+    <div class="modal-card">
+      <div class="card-header">
+        <h3 id="edit-modal-title">แก้ไขเลขทะเบียนรถ</h3>
+        <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="ปิดหน้าต่างแก้ไข">ปิด</button>
+      </div>
+      <div class="form-group">
+        <label for="input-edit-plate" class="form-label">เลขทะเบียนที่ถูกต้อง</label>
+        <input type="text" id="input-edit-plate" class="input-field" style="font-size:1.2rem; font-weight:700;" />
+        <span class="form-hint">ระบบจะอัปเดตประวัติและส่งข้อมูลที่แก้ไขขึ้น Google Sheets ให้อัตโนมัติ</span>
+      </div>
+      <div class="btn-grid-2">
+        <button type="button" id="btn-cancel-edit" class="btn">ยกเลิก</button>
+        <button type="button" id="btn-confirm-edit" class="btn btn-primary">บันทึกและส่งซ้ำ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Region -->
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <!-- Hidden Processing Canvases -->
+  <canvas id="work-canvas" hidden></canvas>
+  <canvas id="motion-canvas" width="64" height="36" hidden></canvas>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* ========================================================================
+         1. APPLICATION STATE & STORAGE KEYS
+         ======================================================================== */
+      const STORAGE_KEYS = {
+        WEBHOOK_URL: "thai_alpr_webhook_url_v1",
+        REMEMBER_URL: "thai_alpr_remember_url_v1",
+        SETTINGS: "thai_alpr_settings_v1",
+        LOGS: "thai_alpr_logs_v1"
+      };
+
+      const state = {
+        webhookUrl: "",
+        rememberUrl: false,
+        cooldownSec: 30,
+        scanIntervalSec: 1.5,
+        minConfidence: 45,
+        soundEnabled: true,
+
+        isScanning: false,
+        isProcessingFrame: false,
+        mediaStream: null,
+        scanTimerId: null,
+        oledClockTimerId: null,
+        wakeLockSentinel: null,
+
+        ocrWorker: null,
+        ocrReady: false,
+        ocrFailed: false,
+
+        prevMotionFrame: null,
+        recentPlates: new Map(), // plate -> timestampMs
+        logs: [],
+        editingLogId: null,
+        simIndex: 0
+      };
+
+      const SAMPLE_PLATES = [
+        { plate: "1กข1234", conf: 92.4 },
+        { plate: "ขง5678", conf: 88.7 },
+        { plate: "9กต4321", conf: 94.1 },
+        { plate: "ญท8899", conf: 90.2 },
+        { plate: "3ขฉ7015", conf: 86.9 }
+      ];
+
+      /* ========================================================================
+         2. DOM REFERENCES
+         ======================================================================== */
+      const el = {
+        wakelockPill: document.getElementById("wakelock-pill"),
+        wakelockText: document.getElementById("wakelock-text"),
+        ocrPill: document.getElementById("ocr-pill"),
+        ocrPillText: document.getElementById("ocr-pill-text"),
+        ocrLoadingBox: document.getElementById("ocr-loading-box"),
+        ocrStatusDetail: document.getElementById("ocr-status-detail"),
+        ocrPercent: document.getElementById("ocr-percent"),
+        ocrProgressFill: document.getElementById("ocr-progress-fill"),
+
+        viewportWrapper: document.getElementById("viewport-wrapper"),
+        video: document.getElementById("camera-video"),
+        previewImg: document.getElementById("preview-image"),
+        viewportState: document.getElementById("viewport-state"),
+        stateTitle: document.getElementById("state-title"),
+        stateDesc: document.getElementById("state-desc"),
+        latestPlateBadge: document.getElementById("latest-plate-badge"),
+        motionStatusText: document.getElementById("motion-status-text"),
+        roiThumbCanvas: document.getElementById("roi-thumb-canvas"),
+        workCanvas: document.getElementById("work-canvas"),
+        motionCanvas: document.getElementById("motion-canvas"),
+
+        btnToggleCamera: document.getElementById("btn-toggle-camera"),
+        btnToggleCameraText: document.getElementById("btn-toggle-camera-text"),
+        btnManualSnap: document.getElementById("btn-manual-snap"),
+        btnUploadTrigger: document.getElementById("btn-upload-trigger"),
+        btnSimulate: document.getElementById("btn-simulate"),
+        btnStateStart: document.getElementById("btn-state-start"),
+        btnStateUpload: document.getElementById("btn-state-upload"),
+        btnStateSim: document.getElementById("btn-state-sim"),
+        fileInput: document.getElementById("file-input"),
+
+        btnOledDim: document.getElementById("btn-oled-dim"),
+        oledOverlay: document.getElementById("oled-overlay"),
+        oledClock: document.getElementById("oled-clock"),
+        oledStat: document.getElementById("oled-stat"),
+
+        kpiTotal: document.getElementById("kpi-total"),
+        kpiSynced: document.getElementById("kpi-synced"),
+        kpiAvgConf: document.getElementById("kpi-avg-conf"),
+        searchPlate: document.getElementById("search-plate"),
+        logList: document.getElementById("log-list"),
+        navLogBadge: document.getElementById("nav-log-badge"),
+        btnExportCsv: document.getElementById("btn-export-csv"),
+        btnClearLogs: document.getElementById("btn-clear-logs"),
+
+        inputWebhook: document.getElementById("input-webhook"),
+        chkRememberUrl: document.getElementById("chk-remember-url"),
+        btnSaveSettings: document.getElementById("btn-save-settings"),
+        btnTestWebhook: document.getElementById("btn-test-webhook"),
+        inputCooldown: document.getElementById("input-cooldown"),
+        inputInterval: document.getElementById("input-interval"),
+        inputMinConf: document.getElementById("input-min-conf"),
+        chkSound: document.getElementById("chk-sound"),
+
+        editModal: document.getElementById("edit-modal"),
+        inputEditPlate: document.getElementById("input-edit-plate"),
+        btnCloseModal: document.getElementById("btn-close-modal"),
+        btnCancelEdit: document.getElementById("btn-cancel-edit"),
+        btnConfirmEdit: document.getElementById("btn-confirm-edit"),
+
+        toastRegion: document.getElementById("toast-region")
+      };
+
+      /* ========================================================================
+         3. UTILITIES (Timestamp, Sanitizer, Audio Chime, Toast)
+         ======================================================================== */
+      function formatTimestamp(date = new Date()) {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+      }
+
+      function sanitizeThaiPlate(rawText) {
+        if (!rawText) return "";
+        const cleaned = String(rawText).replace(/[^ก-ฮ0-9A-Za-z]/g, "").toUpperCase();
+        // ต้องยาวอย่างน้อย 4 ตัวอักษร และมีตัวเลขอย่างน้อย 1 ตัว
+        if (cleaned.length >= 4 && cleaned.length <= 10 && /\d/.test(cleaned)) {
+          return cleaned;
+        }
+        return "";
+      }
+
+      function showToast(message) {
+        const toast = document.createElement("div");
+        toast.className = "toast";
+        const span = document.createElement("span");
+        span.textContent = message;
+        toast.appendChild(span);
+        el.toastRegion.appendChild(toast);
+        setTimeout(() => {
+          toast.remove();
+        }, 3600);
+      }
+
+      function playConfirmationChime() {
+        if (!state.soundEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.12);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.19);
+        } catch (_) {
+          // ข้ามเสียงหากเบราว์เซอร์บล็อก Autoplay
+        }
+      }
+
+      /* ========================================================================
+         4. PERSISTENCE (Safe LocalStorage Management)
+         ======================================================================== */
+      function loadSavedState() {
+        try {
+          const remember = localStorage.getItem(STORAGE_KEYS.REMEMBER_URL) === "true";
+          state.rememberUrl = remember;
+          el.chkRememberUrl.checked = remember;
+
+          if (remember) {
+            const savedUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL) || "";
+            state.webhookUrl = savedUrl;
+            el.inputWebhook.value = savedUrl;
+          }
+
+          const rawSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+          if (rawSettings) {
+            const parsed = JSON.parse(rawSettings);
+            state.cooldownSec = Number(parsed.cooldownSec) || 30;
+            state.scanIntervalSec = Number(parsed.scanIntervalSec) || 1.5;
+            state.minConfidence = Number(parsed.minConfidence) || 45;
+            state.soundEnabled = parsed.soundEnabled !== false;
+          }
+
+          el.inputCooldown.value = state.cooldownSec;
+          el.inputInterval.value = state.scanIntervalSec;
+          el.inputMinConf.value = state.minConfidence;
+          el.chkSound.checked = state.soundEnabled;
+
+          const rawLogs = localStorage.getItem(STORAGE_KEYS.LOGS);
+          if (rawLogs) {
+            const parsedLogs = JSON.parse(rawLogs);
+            if (Array.isArray(parsedLogs)) {
+              state.logs = parsedLogs;
+            }
+          }
+        } catch (_) {
+          // ใช้งานค่าเริ่มต้นหาก Storage ไม่พร้อม
+        }
+      }
+
+      function persistLogs() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(state.logs.slice(0, 300)));
+        } catch (_) {}
+      }
+
+      /* ========================================================================
+         5. SCREEN WAKE LOCK API (เปิดหน้าจอตลอดเวลา)
+         ======================================================================== */
+      async function requestScreenWakeLock() {
+        if (!("wakeLock" in navigator)) {
+          el.wakelockPill.className = "pill warn";
+          el.wakelockText.textContent = "ไม่รองรับ Wake Lock";
+          return;
+        }
+        try {
+          if (state.wakeLockSentinel) return;
+          state.wakeLockSentinel = await navigator.wakeLock.request("screen");
+          el.wakelockPill.className = "pill active";
+          el.wakelockText.textContent = "จอเปิดตลอดเวลา: ทำงาน";
+
+          state.wakeLockSentinel.addEventListener("release", () => {
+            state.wakeLockSentinel = null;
+            if (!state.isScanning) {
+              el.wakelockPill.className = "pill";
+              el.wakelockText.textContent = "จอเปิดตลอดเวลา: ปิด";
+            }
+          });
+        } catch (_) {
+          el.wakelockPill.className = "pill warn";
+          el.wakelockText.textContent = "Wake Lock รอการอนุญาต";
+        }
+      }
+
+      async function releaseScreenWakeLock() {
+        if (state.wakeLockSentinel) {
+          try {
+            await state.wakeLockSentinel.release();
+          } catch (_) {}
+          state.wakeLockSentinel = null;
+        }
+        el.wakelockPill.className = "pill";
+        el.wakelockText.textContent = "จอเปิดตลอดเวลา: ปิด";
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && state.isScanning) {
+          requestScreenWakeLock();
+        }
+      });
+
+      /* ========================================================================
+         6. TESSERACT.JS IN-BROWSER OCR INITIALIZATION
+         ======================================================================== */
+      async function initOcrEngine() {
+        el.ocrLoadingBox.hidden = false;
+        try {
+          // รอโหลดสคริปต์ Tesseract.js สูงสุด 8 วินาที
+          let tries = 0;
+          while (typeof window.Tesseract === "undefined" && tries < 40) {
+            await new Promise((r) => setTimeout(r, 200));
+            tries++;
+          }
+          if (typeof window.Tesseract === "undefined") {
+            throw new Error("ไม่สามารถโหลดไลบรารี Tesseract.js ได้ (ตรวจสอบอินเทอร์เน็ต)");
+          }
+
+          const worker = await window.Tesseract.createWorker("tha+eng", 1, {
+            logger: (m) => {
+              if (m && typeof m.progress === "number") {
+                const pct = Math.min(99, Math.max(10, Math.round(m.progress * 100)));
+                el.ocrPercent.textContent = `${pct}%`;
+                el.ocrProgressFill.style.width = `${pct}%`;
+                if (m.status) {
+                  el.ocrStatusDetail.textContent = `กำลังเตรียมชุดภาษาไทย-อังกฤษ (${m.status})...`;
+                }
+              }
+            }
+          });
+
+          await worker.setParameters({
+            tessedit_pageseg_mode: "7" // Single text line เหมาะกับป้ายทะเบียน
+          });
+
+          state.ocrWorker = worker;
+          state.ocrReady = true;
+          el.ocrPercent.textContent = "100%";
+          el.ocrProgressFill.style.width = "100%";
+          el.ocrPill.className = "pill active";
+          el.ocrPillText.textContent = "OCR ภาษาไทย: พร้อม";
+          setTimeout(() => {
+            el.ocrLoadingBox.hidden = true;
+          }, 500);
+        } catch (err) {
+          state.ocrFailed = true;
+          el.ocrPill.className = "pill warn";
+          el.ocrPillText.textContent = "OCR ออฟไลน์ (ใช้โหมดจำลองได้)";
+          el.ocrStatusDetail.textContent = "ไม่สามารถโหลดโมเดล OCR ออนไลน์ได้ คุณยังสามารถใช้ปุ่ม 'จำลองรถผ่าน' เพื่อทดสอบระบบและ Google Sheets ได้ทันที";
+          el.ocrPercent.textContent = "สำรอง";
+        }
+      }
+
+      /* ========================================================================
+         7. CAMERA STREAM, ROI PREPROCESSING & MOTION DETECTION
+         ======================================================================== */
+      async function startCamera() {
+        if (state.isScanning) return;
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showCameraError("เบราว์เซอร์ไม่รองรับกล้อง", "กรุณาเปิดผ่าน HTTPS หรือใช้ปุ่ม 'อัปโหลดรูปภาพ' / 'จำลองรถผ่าน' แทน");
+          return;
+        }
+
+        try {
+          el.previewImg.style.display = "none";
+          el.video.style.display = "block";
+
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: "environment" },
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            },
+            audio: false
+          });
+
+          state.mediaStream = stream;
+          el.video.srcObject = stream;
+          await el.video.play();
+
+          state.isScanning = true;
+          state.prevMotionFrame = null;
+          el.viewportState.hidden = true;
+          el.viewportWrapper.classList.add("is-scanning");
+          el.btnToggleCamera.className = "btn btn-danger";
+          el.btnToggleCameraText.textContent = "หยุดกล้องสแกน";
+          el.btnManualSnap.disabled = false;
+
+          await requestScreenWakeLock();
+          startScanLoop();
+          showToast("เปิดกล้องและล็อกหน้าจอไม่ให้ดับเรียบร้อยแล้ว");
+        } catch (err) {
+          showCameraError(
+            "ไม่สามารถเข้าถึงกล้องได้",
+            "กรุณาอนุญาตสิทธิ์การใช้กล้องในเบราว์เซอร์ หรือเลือก 'อัปโหลดรูปภาพ' / 'จำลองรถผ่าน' เพื่อทดสอบระบบ"
+          );
+        }
+      }
+
+      function stopCamera() {
+        state.isScanning = false;
+        if (state.scanTimerId) {
+          clearInterval(state.scanTimerId);
+          state.scanTimerId = null;
+        }
+        if (state.mediaStream) {
+          state.mediaStream.getTracks().forEach((t) => t.stop());
+          state.mediaStream = null;
+        }
+        el.video.srcObject = null;
+        el.viewportWrapper.classList.remove("is-scanning");
+        el.btnToggleCamera.className = "btn btn-primary";
+        el.btnToggleCameraText.textContent = "เปิดกล้องสแกน";
+        el.btnManualSnap.disabled = true;
+        el.motionStatusText.textContent = "หยุดพักกล้อง";
+        releaseScreenWakeLock();
+      }
+
+      function showCameraError(title, desc) {
+        stopCamera();
+        el.stateTitle.textContent = title;
+        el.stateDesc.textContent = desc;
+        el.btnStateStart.textContent = "ลองเปิดกล้องอีกครั้ง";
+        el.viewportState.hidden = false;
+      }
+
+      function startScanLoop() {
+        if (state.scanTimerId) clearInterval(state.scanTimerId);
+        const intervalMs = Math.max(800, Math.round(state.scanIntervalSec * 1000));
+        state.scanTimerId = setInterval(() => {
+          if (state.isScanning && !state.isProcessingFrame) {
+            processSourceFrame(el.video, false);
+          }
+        }, intervalMs);
+      }
+
+      function detectRoiMotion(sourceEl, sx, sy, sw, sh) {
+        const mCtx = el.motionCanvas.getContext("2d", { willReadFrequently: true });
+        mCtx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, 64, 36);
+        const frameData = mCtx.getImageData(0, 0, 64, 36).data;
+
+        if (!state.prevMotionFrame) {
+          state.prevMotionFrame = new Uint8ClampedArray(frameData);
+          return true;
+        }
+
+        let diffPixels = 0;
+        const totalPixels = 64 * 36;
+        for (let i = 0; i < frameData.length; i += 4) {
+          const lum1 = (frameData[i] + frameData[i + 1] + frameData[i + 2]) / 3;
+          const lum2 = (state.prevMotionFrame[i] + state.prevMotionFrame[i + 1] + state.prevMotionFrame[i + 2]) / 3;
+          if (Math.abs(lum1 - lum2) > 22) {
+            diffPixels++;
+          }
+        }
+
+        state.prevMotionFrame.set(frameData);
+        const changeRatio = diffPixels / totalPixels;
+        // หากภาพเปลี่ยนแปลงเกิน 4% แสดงว่ามีรถเคลื่อนผ่านกรอบ ROI
+        return changeRatio >= 0.04;
+      }
+
+      function preprocessRoiToCanvas(sourceEl, isFullImage = false) {
+        const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || 640;
+        const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || 360;
+
+        // ตัดเฉพาะกรอบ ROI ตรงกลางภาพ (กว้าง 76%, สูง 36%) หรือใช้ทั้งภาพถ้าอัปโหลดรูปป้ายมาตรงๆ
+        const sx = isFullImage ? Math.round(srcW * 0.06) : Math.round(srcW * 0.12);
+        const sy = isFullImage ? Math.round(srcH * 0.15) : Math.round(srcH * 0.32);
+        const sw = isFullImage ? Math.round(srcW * 0.88) : Math.round(srcW * 0.76);
+        const sh = isFullImage ? Math.round(srcH * 0.70) : Math.round(srcH * 0.36);
+
+        // ตรวจจับการเคลื่อนไหวเมื่อสแกนจากวิดีโอต่อเนื่อง (ช่วยลดความร้อนมือถือ)
+        if (!isFullImage && sourceEl === el.video) {
+          const hasMotion = detectRoiMotion(sourceEl, sx, sy, sw, sh);
+          if (!hasMotion) {
+            el.motionStatusText.textContent = "ภาพนิ่ง (ประหยัดแบต)";
+            return null;
+          }
+          el.motionStatusText.textContent = "พบการเคลื่อนไหว กำลังอ่าน...";
+        }
+
+        // ขยายภาพเป็นความกว้าง 420px + Grayscale + Contrast Enhancement
+        const targetW = 420;
+        const targetH = Math.max(96, Math.round((sh / Math.max(1, sw)) * targetW));
+        const work = el.workCanvas;
+        work.width = targetW;
+        work.height = targetH;
+        const ctx = work.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+        const imgData = ctx.getImageData(0, 0, targetW, targetH);
+        const d = imgData.data;
+        const contrast = 1.45; // เพิ่มความคมชัดตัวอักษรไทย
+        for (let i = 0; i < d.length; i += 4) {
+          const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          let enhanced = (gray - 128) * contrast + 128;
+          enhanced = enhanced < 0 ? 0 : enhanced > 255 ? 255 : enhanced;
+          d[i] = d[i + 1] = d[i + 2] = enhanced;
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        // อัปเดตภาพตัวอย่างขนาดย่อให้ผู้ใช้เห็นว่ากล้องกำลังตัดส่วนไหนไปอ่าน
+        const thumbCtx = el.roiThumbCanvas.getContext("2d");
+        thumbCtx.clearRect(0, 0, el.roiThumbCanvas.width, el.roiThumbCanvas.height);
+        thumbCtx.drawImage(work, 0, 0, el.roiThumbCanvas.width, el.roiThumbCanvas.height);
+
+        return work;
+      }
+
+      async function processSourceFrame(sourceEl, forceFullImage = false) {
+        if (state.isProcessingFrame) return;
+        if (!state.ocrReady || !state.ocrWorker) {
+          if (forceFullImage) {
+            showToast("ระบบ OCR กำลังโหลดหรือออฟไลน์ กรุณารอสักครู่หรือใช้ปุ่ม 'จำลองรถผ่าน'");
+          }
+          return;
+        }
+
+        state.isProcessingFrame = true;
+        try {
+          const roiCanvas = preprocessRoiToCanvas(sourceEl, forceFullImage);
+          if (!roiCanvas) {
+            state.isProcessingFrame = false;
+            return;
+          }
+
+          const result = await state.ocrWorker.recognize(roiCanvas);
+          const rawText = result?.data?.text || "";
+          const confidence = Number(result?.data?.confidence) || 0;
+          const plate = sanitizeThaiPlate(rawText);
+
+          if (plate && confidence >= state.minConfidence) {
+            el.motionStatusText.textContent = `อ่านสำเร็จ (${confidence.toFixed(1)}%)`;
+            await handleDetectedPlate(plate, confidence);
+          } else {
+            el.motionStatusText.textContent = forceFullImage
+              ? "ไม่พบข้อความป้ายทะเบียนที่ชัดเจน"
+              : "กำลังเฝ้าตรวจจับ...";
+            if (forceFullImage) {
+              showToast("ไม่พบเลขทะเบียนที่ชัดเจนในภาพ ลองจัดป้ายให้อยู่กลางกรอบ");
+            }
+          }
+        } catch (err) {
+          el.motionStatusText.textContent = "เกิดข้อผิดพลาดขณะอ่านภาพ";
+        } finally {
+          state.isProcessingFrame = false;
+        }
+      }
+
+      /* ========================================================================
+         8. COOLDOWN GUARD & GOOGLE SHEETS WEBHOOK SYNC
+         ======================================================================== */
+      async function postToGoogleSheets(record) {
+        if (!state.webhookUrl) {
+          return "local";
+        }
+
+        // ใช้ text/plain;charset=utf-8 เพื่อหลีกเลี่ยง CORS Preflight OPTIONS บน Google Apps Script
+        // โดยฝั่ง doPost(e) จะได้รับ JSON string ใน e.postData.contents ตามปกติ
+        const payload = JSON.stringify({
+          timestamp: record.timestamp,
+          plate: record.plate,
+          confidence: `${record.confidence.toFixed(1)}%`
+        });
+
+        try {
+          const response = await fetch(state.webhookUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "text/plain;charset=utf-8"
+            },
+            body: payload
+          });
+          if (response.ok) {
+            return "synced";
+          }
+          return "error";
+        } catch (_) {
+          return "error";
+        }
+      }
+
+      async function handleDetectedPlate(plate, confidence, bypassCooldown = false) {
+        const now = Date.now();
+        const lastSeen = state.recentPlates.get(plate) || 0;
+        const cooldownMs = state.cooldownSec * 1000;
+
+        if (!bypassCooldown && now - lastSeen < cooldownMs) {
+          const remain = Math.ceil((cooldownMs - (now - lastSeen)) / 1000);
+          el.motionStatusText.textContent = `ข้ามทะเบียนซ้ำ ${plate} (รอ ${remain} วิ)`;
+          return;
+        }
+
+        state.recentPlates.set(plate, now);
+        const timestamp = formatTimestamp(new Date(now));
+        const record = {
+          id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
+          timestamp,
+          plate,
+          confidence: Number(confidence),
+          syncStatus: state.webhookUrl ? "pending" : "local"
+        };
+
+        state.logs.unshift(record);
+        persistLogs();
+        updateDashboardUI();
+        playConfirmationChime();
+        showToast(`ตรวจพบทะเบียน: ${plate} (${record.confidence.toFixed(1)}%)`);
+
+        if (state.webhookUrl) {
+          const status = await postToGoogleSheets(record);
+          record.syncStatus = status;
+          persistLogs();
+          updateDashboardUI();
+        }
+      }
+
+      /* ========================================================================
+         9. UI RENDERING (Safe XSS-Free DOM Creation)
+         ======================================================================== */
+      function updateDashboardUI() {
+        const total = state.logs.length;
+        const syncedCount = state.logs.filter((r) => r.syncStatus === "synced").length;
+        const avgConf = total
+          ? (state.logs.reduce((acc, r) => acc + r.confidence, 0) / total).toFixed(1) + "%"
+          : "—";
+
+        el.kpiTotal.textContent = String(total);
+        el.kpiSynced.textContent = String(syncedCount);
+        el.kpiAvgConf.textContent = avgConf;
+
+        if (total > 0) {
+          const latest = state.logs[0];
+          el.latestPlateBadge.textContent = `${latest.plate} (${latest.confidence.toFixed(1)}%)`;
+          el.navLogBadge.hidden = false;
+          el.navLogBadge.textContent = total > 99 ? "99+" : String(total);
+          el.oledStat.textContent = `ตรวจพบแล้ว ${total} คัน • ล่าสุด: ${latest.plate}`;
+        } else {
+          el.latestPlateBadge.textContent = "ยังไม่มีข้อมูล";
+          el.navLogBadge.hidden = true;
+          el.oledStat.textContent = "ตรวจพบแล้ว 0 คัน • ล่าสุด: —";
+        }
+
+        renderLogList();
+      }
+
+      function renderLogList() {
+        const query = el.searchPlate.value.trim().toUpperCase();
+        const filtered = query
+          ? state.logs.filter((item) => item.plate.includes(query))
+          : state.logs;
+
+        el.logList.textContent = "";
+
+        if (filtered.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "empty-state";
+          const title = document.createElement("strong");
+          title.textContent = query ? "ไม่พบเลขทะเบียนที่ค้นหา" : "ยังไม่มีประวัติการตรวจจับ";
+          const desc = document.createElement("span");
+          desc.style.fontSize = "0.86rem";
+          desc.textContent = query
+            ? "ลองค้นหาด้วยคำอื่น หรือล้างช่องค้นหา"
+            : "เปิดกล้องสแกน อัปโหลดรูปภาพ หรือกด 'จำลองรถผ่าน' เพื่อเริ่มบันทึกข้อมูล";
+          empty.append(title, desc);
+          el.logList.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((item) => {
+          const row = document.createElement("article");
+          row.className = "log-item";
+
+          const left = document.createElement("div");
+          const plateEl = document.createElement("div");
+          plateEl.className = "log-plate";
+          plateEl.textContent = item.plate;
+
+          const metaEl = document.createElement("div");
+          metaEl.className = "log-meta tabular";
+
+          const timeSpan = document.createElement("span");
+          timeSpan.textContent = `${item.timestamp} • ${item.confidence.toFixed(1)}%`;
+
+          const badge = document.createElement("span");
+          badge.className = "sync-badge";
+          if (item.syncStatus === "synced") {
+            badge.classList.add("sync-ok");
+            badge.textContent = "Sheets สำเร็จ";
+          } else if (item.syncStatus === "error") {
+            badge.classList.add("sync-err");
+            badge.textContent = "ส่ง Sheets ไม่สำเร็จ";
+          } else if (item.syncStatus === "pending") {
+            badge.classList.add("sync-local");
+            badge.textContent = "กำลังส่ง...";
+          } else {
+            badge.classList.add("sync-local");
+            badge.textContent = "บันทึกในเครื่อง";
+          }
+
+          metaEl.append(timeSpan, badge);
+          left.append(plateEl, metaEl);
+
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "btn btn-sm";
+          editBtn.textContent = "แก้ไข";
+          editBtn.setAttribute("aria-label", `แก้ไขทะเบียน ${item.plate}`);
+          editBtn.addEventListener("click", () => openEditModal(item));
+
+          row.append(left, editBtn);
+          el.logList.appendChild(row);
+        });
+      }
+
+      /* ========================================================================
+         10. INLINE EDIT MODAL & CSV EXPORT (UTF-8 WITH BOM FOR THAI EXCEL)
+         ======================================================================== */
+      function openEditModal(item) {
+        state.editingLogId = item.id;
+        el.inputEditPlate.value = item.plate;
+        el.editModal.hidden = false;
+        el.inputEditPlate.focus();
+      }
+
+      function closeEditModal() {
+        state.editingLogId = null;
+        el.editModal.hidden = true;
+      }
+
+      async function saveEditedPlate() {
+        const clean = sanitizeThaiPlate(el.inputEditPlate.value);
+        if (!clean) {
+          showToast("กรุณากรอกเลขทะเบียนให้ถูกต้อง (อย่างน้อย 4 ตัวอักษรและมีตัวเลข)");
+          return;
+        }
+        const target = state.logs.find((r) => r.id === state.editingLogId);
+        if (!target) {
+          closeEditModal();
+          return;
+        }
+
+        target.plate = clean;
+        target.timestamp = formatTimestamp(new Date());
+        closeEditModal();
+        updateDashboardUI();
+
+        if (state.webhookUrl) {
+          target.syncStatus = "pending";
+          updateDashboardUI();
+          target.syncStatus = await postToGoogleSheets(target);
+        }
+        persistLogs();
+        updateDashboardUI();
+        showToast(`อัปเดตทะเบียนเป็น ${clean} เรียบร้อยแล้ว`);
+      }
+
+      function exportLogsToCsv() {
+        if (state.logs.length === 0) {
+          showToast("ยังไม่มีข้อมูลสำหรับส่งออก CSV");
+          return;
+        }
+        const headers = ["Timestamp", "License_Plate", "Confidence", "Sync_Status"];
+        const rows = state.logs.map((r) => [
+          `"${r.timestamp}"`,
+          `"${r.plate.replace(/"/g, '""')}"`,
+          `"${r.confidence.toFixed(1)}%"`,
+          `"${r.syncStatus}"`
+        ]);
+        const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((e) => e.join(","))].join("\r\n");
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `thai_alpr_logs_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast("ดาวน์โหลดไฟล์ CSV สำเร็จ");
+      }
+
+      /* ========================================================================
+         11. OLED DIMMER MODE & NAVIGATION EVENTS
+         ======================================================================== */
+      function enterOledDimmer() {
+        el.oledOverlay.hidden = false;
+        const updateClock = () => {
+          const now = new Date();
+          el.oledClock.textContent = now.toTimeString().slice(0, 8);
+        };
+        updateClock();
+        state.oledClockTimerId = setInterval(updateClock, 1000);
+      }
+
+      function exitOledDimmer() {
+        el.oledOverlay.hidden = true;
+        if (state.oledClockTimerId) {
+          clearInterval(state.oledClockTimerId);
+          state.oledClockTimerId = null;
+        }
+      }
+
+      function setupNavigation() {
+        const tabs = document.querySelectorAll(".nav-tab");
+        const panels = document.querySelectorAll(".view-panel");
+
+        tabs.forEach((tab) => {
+          tab.addEventListener("click", () => {
+            const targetId = tab.getAttribute("data-target");
+            tabs.forEach((t) => {
+              const active = t === tab;
+              t.classList.toggle("is-active", active);
+              t.setAttribute("aria-pressed", String(active));
+            });
+            panels.forEach((p) => {
+              p.classList.toggle("is-active", p.id === targetId);
+            });
+          });
+        });
+      }
+
+      /* ========================================================================
+         12. EVENT LISTENERS & CLEAN LIFECYCLE
+         ======================================================================== */
+      function bindEvents() {
+        el.btnToggleCamera.addEventListener("click", () => {
+          if (state.isScanning) {
+            stopCamera();
+            el.stateTitle.textContent = "หยุดพักการสแกนชั่วคราว";
+            el.stateDesc.textContent = "กด 'เปิดกล้องสแกน' เพื่อเริ่มตรวจจับป้ายทะเบียนอีกครั้ง";
+            el.viewportState.hidden = false;
+          } else {
+            startCamera();
+          }
+        });
+
+        el.btnStateStart.addEventListener("click", startCamera);
+        el.btnManualSnap.addEventListener("click", () => {
+          if (state.isScanning) {
+            processSourceFrame(el.video, true);
+          }
+        });
+
+        const triggerFileUpload = () => el.fileInput.click();
+        el.btnUploadTrigger.addEventListener("click", triggerFileUpload);
+        el.btnStateUpload.addEventListener("click", triggerFileUpload);
+
+        el.fileInput.addEventListener("change", (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          if (state.isScanning) stopCamera();
+
+          const objectUrl = URL.createObjectURL(file);
+          el.previewImg.onload = () => {
+            el.video.style.display = "none";
+            el.previewImg.style.display = "block";
+            el.viewportState.hidden = true;
+            processSourceFrame(el.previewImg, true);
+            URL.revokeObjectURL(objectUrl);
+          };
+          el.previewImg.src = objectUrl;
+          el.fileInput.value = "";
+        });
+
+        const runSimulation = () => {
+          const sample = SAMPLE_PLATES[state.simIndex % SAMPLE_PLATES.length];
+          state.simIndex++;
+          handleDetectedPlate(sample.plate, sample.conf, true);
+        };
+        el.btnSimulate.addEventListener("click", runSimulation);
+        el.btnStateSim.addEventListener("click", runSimulation);
+
+        el.btnOledDim.addEventListener("click", enterOledDimmer);
+        el.oledOverlay.addEventListener("click", exitOledDimmer);
+        el.oledOverlay.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            exitOledDimmer();
+          }
+        });
+
+        el.searchPlate.addEventListener("input", renderLogList);
+        el.btnExportCsv.addEventListener("click", exportLogsToCsv);
+
+        let clearConfirmArmed = false;
+        el.btnClearLogs.addEventListener("click", () => {
+          if (!clearConfirmArmed) {
+            clearConfirmArmed = true;
+            el.btnClearLogs.textContent = "กดอีกครั้งเพื่อยืนยันล้าง";
+            setTimeout(() => {
+              clearConfirmArmed = false;
+              el.btnClearLogs.textContent = "ล้างรายการ";
+            }, 3500);
+            return;
+          }
+          clearConfirmArmed = false;
+          el.btnClearLogs.textContent = "ล้างรายการ";
+          state.logs = [];
+          state.recentPlates.clear();
+          persistLogs();
+          updateDashboardUI();
+          showToast("ล้างประวัติการตรวจจับทั้งหมดแล้ว");
+        });
+
+        el.btnSaveSettings.addEventListener("click", () => {
+          const urlVal = el.inputWebhook.value.trim();
+          if (urlVal && !/^https:\/\/script\.google\.com\/macros\/s\/.+/.test(urlVal)) {
+            showToast("คำเตือน: URL ไม่ตรงกับรูปแบบมาตรฐานของ Google Apps Script");
+          }
+          state.webhookUrl = urlVal;
+          state.rememberUrl = el.chkRememberUrl.checked;
+          state.cooldownSec = Math.max(5, Math.min(3600, Number(el.inputCooldown.value) || 30));
+          state.scanIntervalSec = Math.max(0.8, Math.min(10, Number(el.inputInterval.value) || 1.5));
+          state.minConfidence = Math.max(10, Math.min(95, Number(el.inputMinConf.value) || 45));
+          state.soundEnabled = el.chkSound.checked;
+
+          try {
+            localStorage.setItem(STORAGE_KEYS.REMEMBER_URL, String(state.rememberUrl));
+            if (state.rememberUrl) {
+              localStorage.setItem(STORAGE_KEYS.WEBHOOK_URL, state.webhookUrl);
+            } else {
+              localStorage.removeItem(STORAGE_KEYS.WEBHOOK_URL);
+            }
+            localStorage.setItem(
+              STORAGE_KEYS.SETTINGS,
+              JSON.stringify({
+                cooldownSec: state.cooldownSec,
+                scanIntervalSec: state.scanIntervalSec,
+                minConfidence: state.minConfidence,
+                soundEnabled: state.soundEnabled
+              })
+            );
+          } catch (_) {}
+
+          if (state.isScanning) {
+            startScanLoop();
+          }
+          showToast("บันทึกการตั้งค่าเรียบร้อยแล้ว");
+        });
+
+        el.btnTestWebhook.addEventListener("click", async () => {
+          const urlVal = el.inputWebhook.value.trim();
+          if (!urlVal) {
+            showToast("กรุณาวาง Google Apps Script Web App URL ก่อนทดสอบ");
+            return;
+          }
+          state.webhookUrl = urlVal;
+          showToast("กำลังส่งข้อมูลทดสอบไปยัง Google Sheets...");
+          await handleDetectedPlate("ทดสอบ9999", 99.9, true);
+        });
+
+        el.btnCloseModal.addEventListener("click", closeEditModal);
+        el.btnCancelEdit.addEventListener("click", closeEditModal);
+        el.btnConfirmEdit.addEventListener("click", saveEditedPlate);
+
+        window.addEventListener("beforeunload", () => {
+          stopCamera();
+          if (state.ocrWorker) {
+            state.ocrWorker.terminate().catch(() => {});
+          }
+        });
+      }
+
+      /* ========================================================================
+         13. BOOTSTRAP
+         ======================================================================== */
+      loadSavedState();
+      setupNavigation();
+      bindEvents();
+      updateDashboardUI();
+      initOcrEngine();
+    })();
+  </script>
+</body>
+</html>
