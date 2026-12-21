@@ -275,17 +275,6 @@
       background: var(--status-warn);
     }
 
-    .pill.is-admin {
-      border-color: rgba(45, 212, 191, 0.45);
-      background: rgba(45, 212, 191, 0.14);
-      color: var(--accent);
-      cursor: pointer;
-    }
-
-    .pill.is-locked {
-      cursor: pointer;
-    }
-
     .icon-nav-btn {
       height: 42px;
       min-width: 42px;
@@ -392,15 +381,15 @@
     }
 
     /* ==========================================================================
-       5. CAMERA VIEWPORT, ROI HUD & DIGITAL SPIRIT LEVEL (±15° GUARD)
+       5. CAMERA VIEWPORT, WIDE-ZONE GUIDE & DIGITAL SPIRIT LEVEL (±15° GUARD)
        ========================================================================== */
     .viewport-box {
       position: relative;
       width: 100%;
       max-width: 100%;
-      aspect-ratio: 16 / 10;
-      min-height: 230px;
-      max-height: 52dvh;
+      aspect-ratio: 4 / 3;
+      min-height: 260px;
+      max-height: 56dvh;
       background: var(--p-slate-975);
       border-radius: var(--radius-lg);
       overflow: hidden;
@@ -440,7 +429,7 @@
       gap: 5px;
       padding: 4px 9px;
       border-radius: 8px;
-      background: rgba(15, 20, 23, 0.8);
+      background: rgba(15, 20, 23, 0.82);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.12);
       font-size: 0.74rem;
@@ -483,7 +472,7 @@
       50% { opacity: 0.45; transform: scale(0.85); }
     }
 
-    /* ROI Aiming Frame Overlay */
+    /* Wide & Forgiving Aiming Overlay (Supports both 2-line Car & 3-line Motorcycle Plates) */
     .roi-overlay {
       position: absolute;
       inset: 0;
@@ -492,7 +481,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(ellipse 72% 46% at 50% 50%, transparent 60%, rgba(8, 11, 13, 0.62) 100%);
+      padding: 38px 14px 12px;
       transition: opacity 0.2s ease;
     }
 
@@ -502,12 +491,10 @@
 
     .roi-frame {
       position: relative;
-      width: min(76%, 370px);
-      height: 36%;
-      min-height: 78px;
-      border: 1px dashed rgba(45, 212, 191, 0.55);
-      border-radius: 12px;
-      box-shadow: 0 0 24px rgba(45, 212, 191, 0.12);
+      width: 90%;
+      height: 80%;
+      border: 1px dashed rgba(45, 212, 191, 0.38);
+      border-radius: 14px;
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
@@ -527,12 +514,12 @@
     .roi-frame.is-tilted .corner {
       border-color: var(--status-err);
     }
-    .corner.tl { top: -2px; left: -2px; border-width: 3px 0 0 3px; border-top-left-radius: 10px; }
-    .corner.tr { top: -2px; right: -2px; border-width: 3px 3px 0 0; border-top-right-radius: 10px; }
-    .corner.bl { bottom: -2px; left: -2px; border-width: 0 0 3px 3px; border-bottom-left-radius: 10px; }
-    .corner.br { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; border-bottom-right-radius: 10px; }
+    .corner.tl { top: -2px; left: -2px; border-width: 3px 0 0 3px; border-top-left-radius: 12px; }
+    .corner.tr { top: -2px; right: -2px; border-width: 3px 3px 0 0; border-top-right-radius: 12px; }
+    .corner.bl { bottom: -2px; left: -2px; border-width: 0 0 3px 3px; border-bottom-left-radius: 12px; }
+    .corner.br { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; border-bottom-right-radius: 12px; }
 
-    /* Live Spirit-Level Horizon Line inside ROI */
+    /* Live Spirit-Level Horizon Line inside Wide Frame */
     .level-guide-wrap {
       position: absolute;
       inset: 0;
@@ -544,14 +531,14 @@
 
     .level-ref-ticks {
       position: absolute;
-      left: 6px;
-      right: 6px;
+      left: 8px;
+      right: 8px;
       height: 1px;
-      border-top: 1px dotted rgba(255, 255, 255, 0.25);
+      border-top: 1px dotted rgba(255, 255, 255, 0.22);
     }
 
     .level-horizon-line {
-      width: 72%;
+      width: 68%;
       height: 2px;
       border-radius: 999px;
       background: rgba(52, 211, 153, 0.85);
@@ -580,8 +567,8 @@
 
     .laser-line {
       position: absolute;
-      left: 8px;
-      right: 8px;
+      left: 10px;
+      right: 10px;
       height: 2px;
       background: linear-gradient(90deg, transparent, var(--accent), transparent);
       box-shadow: 0 0 12px var(--accent);
@@ -590,24 +577,31 @@
     }
 
     .is-scanning .laser-line {
-      opacity: 1;
-      animation: laserSweep 2.1s ease-in-out infinite;
+      opacity: 0.85;
+      animation: laserSweep 2.2s ease-in-out infinite;
     }
 
     @keyframes laserSweep {
       0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(62px); }
+      50% { transform: translateY(130px); }
     }
 
     .roi-caption {
-      margin-top: 8px;
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
       padding: 3px 11px;
       border-radius: 999px;
-      background: rgba(15, 20, 23, 0.86);
+      background: rgba(15, 20, 23, 0.84);
       border: 1px solid var(--border-strong);
       color: var(--accent);
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       font-weight: 600;
+      white-space: nowrap;
+      max-width: calc(100% - 20px);
+      overflow: hidden;
+      text-overflow: ellipsis;
       transition: color 0.2s ease, border-color 0.2s ease;
     }
 
@@ -736,7 +730,7 @@
 
     .roi-thumb {
       width: 84px;
-      height: 38px;
+      height: 52px;
       border-radius: 8px;
       background: var(--p-slate-975);
       border: 1px solid var(--border-subtle);
@@ -1367,7 +1361,7 @@
         <video id="camera-video" playsinline muted autoplay></video>
         <img id="preview-image" alt="ภาพป้ายทะเบียนที่อัปโหลด" />
 
-        <!-- ROI Aiming Overlay + Real-Time Spirit Level -->
+        <!-- Wide Aiming Overlay + Real-Time Spirit Level -->
         <div id="roi-overlay" class="roi-overlay">
           <div id="roi-frame" class="roi-frame">
             <span class="corner tl"></span>
@@ -1383,7 +1377,7 @@
 
             <div class="laser-line"></div>
           </div>
-          <span id="roi-caption" class="roi-caption">ทาบเส้นระดับสีเขียวให้ขนานกับขอบป้ายทะเบียน</span>
+          <span id="roi-caption" class="roi-caption">โซนกว้าง • สแกนได้ทั้งรถยนต์และมอเตอร์ไซค์</span>
         </div>
 
         <!-- Motion Activity Indicator -->
@@ -1399,7 +1393,7 @@
           </svg>
           <h3 id="cover-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
           <p id="cover-desc" style="margin:0; font-size:0.86rem; color:var(--text-muted); max-width:340px;">
-            เปิดกล้องเพื่อสแกนต่อเนื่องพร้อมตัววัดระดับความเอียง (±15°) และล็อกหน้าจอไม่ให้ดับอัตโนมัติ
+            เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์และมอเตอร์ไซค์ 3 บรรทัด) พร้อมตัววัดระดับความเอียง (±15°)
           </p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
             <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
@@ -1428,10 +1422,10 @@
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
           <div style="text-align:right;">
-            <span style="font-size:0.75rem; color:var(--text-muted); display:block;">ภาพประมวลผล (ROI)</span>
+            <span style="font-size:0.75rem; color:var(--text-muted); display:block;">ภาพประมวลผล (AI)</span>
             <span id="telemetry-msg" style="font-size:0.78rem; color:var(--text-secondary);">พร้อมทำงาน</span>
           </div>
-          <canvas id="roi-thumb" class="roi-thumb" width="160" height="70" aria-label="ตัวอย่างภาพกรอบป้ายทะเบียน"></canvas>
+          <canvas id="roi-thumb" class="roi-thumb" width="160" height="100" aria-label="ตัวอย่างภาพป้ายทะเบียนที่ประมวลผล"></canvas>
         </div>
       </div>
 
@@ -1602,10 +1596,15 @@
       <div class="field-block">
         <label for="cfg-conf" class="field-label">
           <span>เกณฑ์ความแม่นยำขั้นต่ำในการบันทึก</span>
-          <span id="lbl-conf-val" class="tabular" style="color:var(--accent);">55%</span>
+          <span id="lbl-conf-val" class="tabular" style="color:var(--accent);">50%</span>
         </label>
-        <input type="range" id="cfg-conf" min="20" max="90" step="5" value="55" />
+        <input type="range" id="cfg-conf" min="20" max="90" step="5" value="50" />
       </div>
+
+      <label class="toggle-row">
+        <span>สแกนเต็มหน้าจอกล้อง (ไม่จำกัดเฉพาะกรอบกลาง)</span>
+        <input type="checkbox" id="cfg-full-frame" />
+      </label>
 
       <label class="toggle-row">
         <span>พักสแกนอัตโนมัติเมื่อถือเอียงเกิน 15° (กันอ่านผิดขณะเดิน)</span>
@@ -1613,12 +1612,7 @@
       </label>
 
       <label class="toggle-row">
-        <span>ตัดแถบชื่อจังหวัดด้านล่างป้ายอัตโนมัติ (ป้ายรถยนต์)</span>
-        <input type="checkbox" id="cfg-trim-province" checked />
-      </label>
-
-      <label class="toggle-row">
-        <span>แสดงกรอบเล็งและเส้นระดับน้ำ (ROI + Level)</span>
+        <span>แสดงเส้นนำสายตาและระดับน้ำ (Guide + Level)</span>
         <input type="checkbox" id="cfg-roi" checked />
       </label>
 
@@ -1722,7 +1716,7 @@
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <canvas id="work-canvas" hidden></canvas>
-  <canvas id="motion-canvas" width="64" height="36" hidden></canvas>
+  <canvas id="motion-canvas" width="64" height="48" hidden></canvas>
 
   <script>
     // =========================================================================
@@ -1829,7 +1823,7 @@
          2. STATE & STORAGE KEYS
          ======================================================================== */
       const KEYS = {
-        SETTINGS: "alpr_vision_settings_v4",
+        SETTINGS: "alpr_vision_settings_v5",
         LOGS: "alpr_vision_logs_v3",
         ADMIN_SESSION: "alpr_admin_secret_session_v1"
       };
@@ -1841,9 +1835,9 @@
         cooldownSec: 30,
         intervalSec: 0.8,
         motionThresholdPct: 3,
-        minConfidence: 55,
+        minConfidence: 50,
+        fullFrameScan: false,
         guardTiltLock: true,
-        trimProvince: true,
         showRoi: true,
         soundEnabled: true,
 
@@ -1884,8 +1878,8 @@
         { plate: "1กข8899", conf: 94.2 },
         { plate: "ขง5432", conf: 89.5 },
         { plate: "9กต1234", conf: 92.8 },
-        { plate: "ญท7788", conf: 87.6 },
-        { plate: "3ขฉ4567", conf: 91.0 }
+        { plate: "1กธ9586", conf: 91.4 },
+        { plate: "สยท222", conf: 90.2 }
       ];
 
       /* ========================================================================
@@ -1970,8 +1964,8 @@
         lblMotionVal: document.getElementById("lbl-motion-val"),
         cfgConf: document.getElementById("cfg-conf"),
         lblConfVal: document.getElementById("lbl-conf-val"),
+        cfgFullFrame: document.getElementById("cfg-full-frame"),
         cfgTiltGuard: document.getElementById("cfg-tilt-guard"),
-        cfgTrimProvince: document.getElementById("cfg-trim-province"),
         cfgRoi: document.getElementById("cfg-roi"),
         cfgSound: document.getElementById("cfg-sound"),
         btnSaveSettings: document.getElementById("btn-save-settings"),
@@ -2003,32 +1997,90 @@
       };
 
       /* ========================================================================
-         4. HELPERS (Timestamp, Thai Plate Sanitizer, Audio, Toast)
+         4. HELPERS (Timestamp, Multi-Line Thai Plate Sanitizer, Audio, Toast)
          ======================================================================== */
       function nowTimestamp(d = new Date()) {
         const p = (n) => String(n).padStart(2, "0");
         return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
       }
 
-      const THAI_PLATE_WHITELIST = "กขฃคฅฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ0123456789-";
+      const THAI_PROVINCES = [
+        "กรุงเทพมหานคร", "กรุงเทพ", "กทม", "กระบี่", "กาญจนบุรี", "กาฬสินธุ์", "กำแพงเพชร",
+        "ขอนแก่น", "จันทบุรี", "ฉะเชิงเทรา", "ชลบุรี", "ชัยนาท", "ชัยภูมิ", "ชุมพร",
+        "เชียงราย", "เชียงใหม่", "ตรัง", "ตราด", "ตาก", "นครนายก", "นครปฐม", "นครพนม",
+        "นครราชสีมา", "นครศรีธรรมราช", "นครสวรรค์", "นนทบุรี", "นราธิวาส", "น่าน",
+        "บึงกาฬ", "บุรีรัมย์", "ปทุมธานี", "ประจวบคีรีขันธ์", "ปราจีนบุรี", "ปัตตานี",
+        "พระนครศรีอยุธยา", "อยุธยา", "พะเยา", "พังงา", "พัทลุง", "พิจิตร", "พิษณุโลก",
+        "เพชรบุรี", "เพชรบูรณ์", "แพร่", "ภูเก็ต", "มหาสารคาม", "มุกดาหาร", "แม่ฮ่องสอน",
+        "ยโสธร", "ยะลา", "ร้อยเอ็ด", "ระนอง", "ระยอง", "ราชบุรี", "ลพบุรี", "ลำปาง",
+        "ลำพูน", "เลย", "ศรีสะเกษ", "สกลนคร", "สงขลา", "สตูล", "สมุทรปราการ",
+        "สมุทรสงคราม", "สมุทรสาคร", "สระแก้ว", "สระบุรี", "สิงห์บุรี", "สุโขทัย",
+        "สุพรรณบุรี", "สุราษฎร์ธานี", "สุรินทร์", "หนองคาย", "หนองบัวลำภู", "อ่างทอง",
+        "อำนาจเจริญ", "อุดรธานี", "อุตรดิตถ์", "อุทัยธานี", "อุบลราชธานี"
+      ];
 
-      function cleanPlate(raw) {
-        if (!raw) return "";
-        const compact = String(raw).replace(/[^ก-ฮ0-9-]/g, "");
-        if (!compact) return "";
-
-        const normalized = compact.replace(/^([1-9]?)([0846])([ก-ฮ])(\d{1,4})$/, (_, d1, mid, c2, nums) => {
+      function normalizeThaiPlateCandidate(str) {
+        if (!str) return "";
+        // แปลงตัวเลขที่ OCR มักอ่านเพี้ยนในตำแหน่งพยัญชนะไทย (เช่น 0->อ, 8->ข, 4->น, 6->บ)
+        const normalized = str.replace(/^([1-9]?)([0846])([ก-ฮ]{1,2})(\d{1,4})$/, (_, d1, mid, c2, nums) => {
           const digitToThai = { "0": "อ", "8": "ข", "4": "น", "6": "บ" };
           return `${d1}${digitToThai[mid] || mid}${c2}${nums}`;
         });
 
-        const stdMatch = normalized.match(/([1-9]?[ก-ฮ]{2}\d{1,4})/);
+        // รองรับทั้งป้ายรถยนต์ (1กข8899, กข1234) และป้ายมอเตอร์ไซค์ 3 บรรทัด (สยท222, 1กธ9586)
+        const stdMatch = normalized.match(/([1-9]?[ก-ฮ]{2,3}\d{1,4})/);
         if (stdMatch) return stdMatch[1];
 
+        // รองรับป้ายรถบรรทุก / รถโดยสาร (70-1234)
         const commMatch = normalized.match(/(\d{2}-\d{4})/);
         if (commMatch) return commMatch[1];
 
         return "";
+      }
+
+      function cleanPlate(raw) {
+        if (!raw) return "";
+        const lines = String(raw).split(/\r?\n/);
+        const keptTokens = [];
+
+        for (const line of lines) {
+          let trimmedLine = line.replace(/\s+/g, "");
+          if (!trimmedLine) continue;
+
+          // ตัดชื่อจังหวัดทั้ง 77 จังหวัดออกจากบรรทัด
+          for (const prov of THAI_PROVINCES) {
+            if (trimmedLine.includes(prov)) {
+              trimmedLine = trimmedLine.split(prov).join("");
+            }
+          }
+          if (!trimmedLine) continue;
+
+          // ตัดคำที่มีสระหรือวรรณยุกต์ไทย (ป้ายทะเบียนไม่มีสระ/วรรณยุกต์) และคำที่มีพยัญชนะติดกัน >= 4 ตัว
+          const rawParts = line.split(/\s+/);
+          for (const part of rawParts) {
+            let cleanPart = part;
+            for (const prov of THAI_PROVINCES) {
+              if (cleanPart.includes(prov)) {
+                cleanPart = cleanPart.split(prov).join("");
+              }
+            }
+            if (!cleanPart) continue;
+            if (/[ะ-์]/.test(cleanPart)) continue;
+            if (/[ก-ฮ]{4,}/.test(cleanPart)) continue;
+
+            const alnum = cleanPart.replace(/[^ก-ฮ0-9-]/g, "");
+            if (alnum) keptTokens.push(alnum);
+          }
+        }
+
+        // ทดสอบทีละส่วนก่อน (เผื่อบรรทัดอื่นมีตัวเลขขยะติดมา) แล้วค่อยทดสอบแบบรวมบรรทัด (สำหรับป้ายมอเตอร์ไซค์ 3 บรรทัด)
+        for (const tok of keptTokens) {
+          const singleHit = normalizeThaiPlateCandidate(tok);
+          if (singleHit) return singleHit;
+        }
+
+        const merged = keptTokens.join("");
+        return normalizeThaiPlateCandidate(merged);
       }
 
       function showToast(message) {
@@ -2067,7 +2119,6 @@
          5. REAL-TIME TILT / SPIRIT LEVEL SENSOR (±15° GUARD & AUTO-DESKEW)
          ======================================================================== */
       function updateTiltUI(absDeg, signedDeg, isLowered) {
-        // Low-pass filter ลดการสั่นของเส้นระดับน้ำขณะ รปภ. เดิน
         state.currentTiltDeg = state.currentTiltDeg * 0.65 + absDeg * 0.35;
         state.signedTiltDeg = state.signedTiltDeg * 0.65 + signedDeg * 0.35;
         state.isPhoneLowered = isLowered;
@@ -2075,7 +2126,6 @@
         const rounded = Math.round(state.currentTiltDeg);
         const isOver15 = state.currentTiltDeg > 15 || isLowered;
 
-        // หมุนเส้นระดับน้ำในกรอบเล็งให้ขนานกับพื้นโลกจริง
         const clampedVisualAngle = Math.max(-45, Math.min(45, -state.signedTiltDeg));
         el.levelHorizonLine.style.transform = `rotate(${clampedVisualAngle.toFixed(1)}deg)`;
 
@@ -2094,7 +2144,9 @@
         } else {
           el.hudTiltStatus.className = "hud-chip tilt-ok tabular";
           el.hudTiltStatus.textContent = `มุมเอียง: ${rounded}° ✓`;
-          el.roiCaption.textContent = "ระดับตรงดีมาก • ทาบกรอบให้พอดีป้าย";
+          el.roiCaption.textContent = state.fullFrameScan
+            ? "โหมดเต็มหน้าจอ • สแกนทั้งรถยนต์และมอเตอร์ไซค์"
+            : "โซนกว้าง • สแกนได้ทั้งรถยนต์และมอเตอร์ไซค์";
         }
       }
 
@@ -2158,9 +2210,9 @@
             state.cooldownSec = Number(c.cooldownSec) || 30;
             state.intervalSec = Number(c.intervalSec) || 0.8;
             state.motionThresholdPct = Number(c.motionThresholdPct) || 3;
-            state.minConfidence = Number(c.minConfidence) || 55;
+            state.minConfidence = Number(c.minConfidence) || 50;
+            state.fullFrameScan = Boolean(c.fullFrameScan);
             state.guardTiltLock = c.guardTiltLock !== false;
-            state.trimProvince = c.trimProvince !== false;
             state.showRoi = c.showRoi !== false;
             state.soundEnabled = c.soundEnabled !== false;
           }
@@ -2218,12 +2270,15 @@
         if (el.lblMotionVal) el.lblMotionVal.textContent = `${state.motionThresholdPct}%`;
         if (el.cfgConf) el.cfgConf.value = state.minConfidence;
         if (el.lblConfVal) el.lblConfVal.textContent = `${state.minConfidence}%`;
+        if (el.cfgFullFrame) el.cfgFullFrame.checked = state.fullFrameScan;
         if (el.cfgTiltGuard) el.cfgTiltGuard.checked = state.guardTiltLock;
-        if (el.cfgTrimProvince) el.cfgTrimProvince.checked = state.trimProvince;
         if (el.cfgRoi) el.cfgRoi.checked = state.showRoi;
         if (el.cfgSound) el.cfgSound.checked = state.soundEnabled;
 
         el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
+        el.roiCaption.textContent = state.fullFrameScan
+          ? "โหมดเต็มหน้าจอ • สแกนทั้งรถยนต์และมอเตอร์ไซค์"
+          : "โซนกว้าง • สแกนได้ทั้งรถยนต์และมอเตอร์ไซค์";
 
         if (state.webhookUrl) {
           el.pillSheets.className = "pill is-ok";
@@ -2320,9 +2375,8 @@
           });
 
           await state.ocrWorker.setParameters({
-            tessedit_char_whitelist: THAI_PLATE_WHITELIST,
             tessedit_pageseg_mode: "6",
-            preserve_interword_spaces: "0"
+            preserve_interword_spaces: "1"
           });
 
           state.ocrReady = true;
@@ -2335,7 +2389,7 @@
       }
 
       /* ========================================================================
-         9. CAMERA STREAM, TORCH, MOTION DETECTION & AUTO-DESKEW PREPROCESSING
+         9. CAMERA STREAM, TORCH, MOTION DETECTION & FULL/WIDE-ZONE PREPROCESSING
          ======================================================================== */
       function showCover(title, desc) {
         state.isScanning = false;
@@ -2364,7 +2418,7 @@
         disableWakeLock();
         showCover(
           "พร้อมเริ่มตรวจจับป้ายทะเบียน",
-          "เปิดกล้องเพื่อสแกนต่อเนื่องพร้อมตัววัดระดับความเอียง (±15°) และล็อกหน้าจอไม่ให้ดับอัตโนมัติ"
+          "เปิดกล้องเพื่อสแกนต่อเนื่องด้วยโซนกว้าง (รองรับทั้งป้ายรถยนต์และมอเตอร์ไซค์ 3 บรรทัด) พร้อมตัววัดระดับความเอียง (±15°)"
         );
       }
 
@@ -2396,6 +2450,7 @@
         await requestMotionSensorPermission();
         el.previewImg.style.display = "none";
         el.video.style.display = "block";
+        el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
 
         if (state.stream && state.stream.active) {
           state.isScanning = true;
@@ -2456,16 +2511,27 @@
         }
       }
 
+      function getScanCropRect(sourceEl, sw, sh) {
+        // อัปโหลดรูปภาพ หรือเปิดโหมดเต็มหน้าจอ -> สแกนทั้งภาพโดยไม่บีบกรอบกลาง
+        if (sourceEl === el.previewImg || state.fullFrameScan) {
+          return { rx: 0, ry: 0, rw: sw, rh: sh };
+        }
+        // โซนกว้างสำหรับกล้องเดินตรวจ (88% x 76%) ครอบคลุมทั้งป้ายรถยนต์ 2 บรรทัด และป้ายมอเตอร์ไซค์ 3 บรรทัด
+        return {
+          rx: Math.round(sw * 0.06),
+          ry: Math.round(sh * 0.12),
+          rw: Math.max(1, Math.round(sw * 0.88)),
+          rh: Math.max(1, Math.round(sh * 0.76))
+        };
+      }
+
       function computeMotionPct(sourceEl, sw, sh) {
         const mc = el.motionCanvas;
         const mctx = mc.getContext("2d", { willReadFrequently: true });
         const mw = mc.width;
         const mh = mc.height;
 
-        const rx = Math.round(sw * 0.12);
-        const ry = Math.round(sh * 0.32);
-        const rw = Math.max(1, Math.round(sw * 0.76));
-        const rh = Math.max(1, Math.round(sh * 0.36));
+        const { rx, ry, rw, rh } = getScanCropRect(sourceEl, sw, sh);
 
         mctx.drawImage(sourceEl, rx, ry, rw, rh, 0, 0, mw, mh);
         const data = mctx.getImageData(0, 0, mw, mh).data;
@@ -2490,15 +2556,11 @@
       }
 
       function preprocessPlateCanvas(sourceEl, sw, sh) {
-        const rx = Math.round(sw * 0.12);
-        const ry = Math.round(sh * 0.32);
-        const rw = Math.max(1, Math.round(sw * 0.76));
-        const fullRh = Math.max(1, Math.round(sh * 0.36));
-        const rh = state.trimProvince ? Math.max(1, Math.round(fullRh * 0.78)) : fullRh;
+        const { rx, ry, rw, rh } = getScanCropRect(sourceEl, sw, sh);
 
-        const targetW = 360;
-        const targetH = Math.max(70, Math.round((rh / rw) * targetW));
-        const pad = 14;
+        const targetW = 460;
+        const targetH = Math.max(120, Math.min(620, Math.round((rh / rw) * targetW)));
+        const pad = 16;
 
         const wc = el.workCanvas;
         wc.width = targetW + pad * 2;
@@ -2510,7 +2572,7 @@
 
         ctx.save();
         ctx.translate(wc.width / 2, wc.height / 2);
-        if (state.hasOrientationSensor && Math.abs(state.signedTiltDeg) > 1 && Math.abs(state.signedTiltDeg) <= 15) {
+        if (sourceEl !== el.previewImg && state.hasOrientationSensor && Math.abs(state.signedTiltDeg) > 1 && Math.abs(state.signedTiltDeg) <= 15) {
           ctx.rotate((-state.signedTiltDeg * Math.PI) / 180);
         }
         ctx.drawImage(sourceEl, rx, ry, rw, rh, -targetW / 2, -targetH / 2, targetW, targetH);
@@ -2521,14 +2583,26 @@
         const hist = new Uint32Array(256);
         const gray = new Uint8Array(targetW * targetH);
 
-        for (let i = 0, p = 0; i < px.length; i += 4, p++) {
-          const g = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
-          gray[p] = g;
-          hist[g]++;
+        // คำนวณระดับความสว่าง Otsu จากโซนกลาง 75% เพื่อไม่ให้พื้นถนนมืดหรือท้องฟ้าสว่างรอบป้ายดึงค่าแสงเพี้ยน
+        const xMin = Math.floor(targetW * 0.12);
+        const xMax = Math.ceil(targetW * 0.88);
+        const yMin = Math.floor(targetH * 0.12);
+        const yMax = Math.ceil(targetH * 0.88);
+        let centerCount = 0;
+
+        for (let y = 0; y < targetH; y++) {
+          for (let x = 0; x < targetW; x++) {
+            const p = y * targetW + x;
+            const i = p * 4;
+            const g = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+            gray[p] = g;
+            if (x >= xMin && x < xMax && y >= yMin && y < yMax) {
+              hist[g]++;
+              centerCount++;
+            }
+          }
         }
 
-        // Otsu automatic thresholding for crisp black Thai characters on white plate
-        const total = gray.length;
         let sum = 0;
         for (let t = 0; t < 256; t++) sum += t * hist[t];
         let sumB = 0;
@@ -2539,7 +2613,7 @@
         for (let t = 0; t < 256; t++) {
           wB += hist[t];
           if (wB === 0) continue;
-          const wF = total - wB;
+          const wF = centerCount - wB;
           if (wF === 0) break;
           sumB += t * hist[t];
           const mB = sumB / wB;
@@ -2561,7 +2635,12 @@
         ctx.putImageData(imgData, pad, pad);
 
         const tctx = el.roiThumb.getContext("2d");
-        tctx.drawImage(wc, 0, 0, el.roiThumb.width, el.roiThumb.height);
+        tctx.fillStyle = "#080b0d";
+        tctx.fillRect(0, 0, el.roiThumb.width, el.roiThumb.height);
+        const scale = Math.min(el.roiThumb.width / wc.width, el.roiThumb.height / wc.height);
+        const dw = wc.width * scale;
+        const dh = wc.height * scale;
+        tctx.drawImage(wc, (el.roiThumb.width - dw) / 2, (el.roiThumb.height - dh) / 2, dw, dh);
 
         return wc;
       }
@@ -2569,7 +2648,7 @@
       async function analyzeFrame(sourceEl, forceBypassMotion = false) {
         if (state.isProcessing) return;
 
-        if (!forceBypassMotion && state.guardTiltLock && state.hasOrientationSensor) {
+        if (!forceBypassMotion && state.guardTiltLock && state.hasOrientationSensor && sourceEl !== el.previewImg) {
           if (state.isPhoneLowered) {
             el.telemetryMsg.textContent = "พักสแกน (ลดกล้องลง)";
             return;
@@ -2612,7 +2691,7 @@
           } else if (forceBypassMotion) {
             el.telemetryMsg.textContent = plate
               ? `พบ ${plate} แต่ความแม่นยำต่ำ (${conf.toFixed(0)}%)`
-              : "ไม่พบเลขทะเบียนที่ชัดเจนในกรอบ";
+              : "ไม่พบเลขทะเบียนที่ชัดเจนในภาพ";
           }
         } catch (_) {
           el.telemetryMsg.textContent = "เกิดข้อผิดพลาดขณะประมวลผลภาพ";
@@ -2655,7 +2734,6 @@
               };
             });
 
-            // คงรายการที่เพิ่งสแกนบนเครื่องนี้และกำลังส่งขึ้น Sheet (pending) ไว้ไม่ให้หายระหว่างรอ
             const pendingLocal = state.logs.filter((item) => item.syncStatus === "pending");
             const merged = [...pendingLocal];
 
@@ -2665,7 +2743,6 @@
               );
               if (!dupPending) merged.push(rem);
 
-              // อัปเดตเวลา Cooldown ข้ามเครื่อง (ป้องกัน รปภ. หลายคนสแกนรถคันเดียวกันซ้ำ)
               const parsedMs = Date.parse(rem.timestamp.replace(" ", "T") + "+07:00");
               if (!Number.isNaN(parsedMs)) {
                 const prevMs = state.recentPlates.get(rem.plate) || 0;
@@ -2901,7 +2978,7 @@
             : "ยังไม่มีประวัติการตรวจจับ";
           const sub = document.createElement("span");
           sub.style.fontSize = "0.84rem";
-          sub.textContent = "กด 'เปิดกล้องสแกน' หรือ 'จำลองรถผ่าน' เพื่อเริ่มบันทึกรายการแรก";
+          sub.textContent = "กด 'เปิดกล้องสแกน' หรือ 'อัปโหลดรูป' เพื่อเริ่มบันทึกรายการแรก";
           empty.append(strong, sub);
           el.logFeed.appendChild(empty);
           return;
@@ -3120,9 +3197,9 @@
           state.cooldownSec = Number(el.cfgCooldown.value) || 30;
           state.intervalSec = Number(el.cfgInterval.value) || 0.8;
           state.motionThresholdPct = Number(el.cfgMotion.value) || 3;
-          state.minConfidence = Number(el.cfgConf.value) || 55;
+          state.minConfidence = Number(el.cfgConf.value) || 50;
+          state.fullFrameScan = el.cfgFullFrame ? el.cfgFullFrame.checked : false;
           state.guardTiltLock = el.cfgTiltGuard ? el.cfgTiltGuard.checked : true;
-          state.trimProvince = el.cfgTrimProvince ? el.cfgTrimProvince.checked : true;
           state.showRoi = el.cfgRoi.checked;
           state.soundEnabled = el.cfgSound.checked;
 
@@ -3134,8 +3211,8 @@
                 intervalSec: state.intervalSec,
                 motionThresholdPct: state.motionThresholdPct,
                 minConfidence: state.minConfidence,
+                fullFrameScan: state.fullFrameScan,
                 guardTiltLock: state.guardTiltLock,
-                trimProvince: state.trimProvince,
                 showRoi: state.showRoi,
                 soundEnabled: state.soundEnabled
               })
@@ -3169,7 +3246,11 @@
 
         el.btnCoverStart.addEventListener("click", startCamera);
         el.btnSnapNow.addEventListener("click", () => {
-          if (state.isScanning) analyzeFrame(el.video, true);
+          if (state.isScanning) {
+            analyzeFrame(el.video, true);
+          } else if (el.previewImg.style.display === "block" && el.previewImg.complete) {
+            analyzeFrame(el.previewImg, true);
+          }
         });
 
         const triggerUpload = () => el.filePicker.click();
@@ -3186,6 +3267,9 @@
             el.video.style.display = "none";
             el.previewImg.style.display = "block";
             el.viewportCover.hidden = true;
+            el.roiOverlay.classList.add("is-hidden");
+            el.hudCamStatus.textContent = "PHOTO SCAN";
+            el.btnSnapNow.disabled = false;
             analyzeFrame(el.previewImg, true);
             URL.revokeObjectURL(url);
           };
@@ -3253,7 +3337,6 @@
         el.btnEditCancel.addEventListener("click", closeEditModal);
         el.btnEditSave.addEventListener("click", commitEditPlate);
 
-        // Admin Auth Modal & Header/Drawer Lock Controls
         const handleAdminBadgeClick = () => {
           if (state.adminPassword) {
             setAdminSession("");
