@@ -2633,12 +2633,13 @@
             const p = y * targetW + x;
             let g = rawGray[p];
             if (x > 0 && x < targetW - 1 && y > 0 && y < targetH - 1) {
-              g = (
+              g = Math.round((
                 rawGray[p - targetW - 1] + rawGray[p - targetW] + rawGray[p - targetW + 1] +
                 rawGray[p - 1] + (rawGray[p] << 1) + rawGray[p + 1] +
                 rawGray[p + targetW - 1] + rawGray[p + targetW] + rawGray[p + targetW + 1]
-              ) / 10;
+              ) / 10);
             }
+            g = Math.max(0, Math.min(255, g));
             smoothGray[p] = g;
             if (x >= xMin && x < xMax && y >= yMin && y < yMax) {
               hist[g]++;
@@ -2647,7 +2648,7 @@
           }
         }
 
-        // คำนวณ Otsu Threshold จากโซนกลาง 75%
+        // คำนวณ Otsu Threshold จากโซนกลาง 75% และจำกัดช่วงที่ปลอดภัยไม่ให้ภาพดำหรือขาวทั้งแผ่น
         let sum = 0;
         for (let t = 0; t < 256; t++) sum += t * hist[t];
         let sumB = 0;
@@ -2669,8 +2670,8 @@
             threshold = t;
           }
         }
-
-        for (let i = 0, p = 0; i < px.length; i += 4, p++) {
+        threshold = Math.max(45, Math.min(215, threshold));
+        for (let p = 0, i = 0; p < smoothGray.length; p++, i += 4) {
           const val = smoothGray[p] < threshold ? 0 : 255;
           px[i] = val;
           px[i + 1] = val;
@@ -2717,6 +2718,10 @@
 
       async function analyzeFrame(sourceEl, forceBypassMotion = false) {
         if (state.isProcessing) return;
+
+        if (sourceEl === el.video && sourceEl.readyState < 2) {
+          return;
+        }
 
         if (!forceBypassMotion && state.guardTiltLock && state.hasOrientationSensor && sourceEl !== el.previewImg) {
           if (state.isPhoneLowered) {
