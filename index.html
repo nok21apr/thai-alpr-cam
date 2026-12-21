@@ -275,6 +275,17 @@
       background: var(--status-warn);
     }
 
+    .pill.is-admin {
+      border-color: rgba(45, 212, 191, 0.45);
+      background: rgba(45, 212, 191, 0.14);
+      color: var(--accent);
+      cursor: pointer;
+    }
+
+    .pill.is-locked {
+      cursor: pointer;
+    }
+
     .icon-nav-btn {
       height: 42px;
       min-width: 42px;
@@ -804,6 +815,11 @@
       border-color: rgba(255, 255, 255, 0.16);
     }
 
+    .log-card.is-deleting {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
     .log-info {
       display: flex;
       align-items: center;
@@ -1288,6 +1304,15 @@
         <span>ติดตั้งแอป</span>
       </button>
 
+      <!-- ปุ่มสถานะสิทธิ์ Admin (คลิกเพื่อปลดล็อกหรือล็อกสิทธิ์ลบข้อมูล) -->
+      <button type="button" id="btn-admin-badge" class="icon-nav-btn" aria-label="สิทธิ์ผู้ดูแลระบบ (Admin)" title="สิทธิ์ Admin สำหรับลบข้อมูล">
+        <svg id="icon-admin-lock" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+        <span id="lbl-admin-badge">Admin</span>
+      </button>
+
       <!-- ปุ่มฟันเฟืองเปิดหน้าต่างตั้งค่า (Settings Drawer Trigger) -->
       <button type="button" id="btn-open-settings" class="icon-nav-btn gear-btn" aria-label="ตั้งค่าระบบ" aria-expanded="false" aria-controls="settings-drawer">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1460,7 +1485,15 @@
           </svg>
           รายการบันทึกทะเบียน
         </h2>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button type="button" id="btn-sync-now" class="btn btn-sm" title="ดึงข้อมูลล่าสุดจาก Google Sheet">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"/>
+              <polyline points="1 20 1 14 7 14"/>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+            </svg>
+            <span id="lbl-sync-time" class="tabular">ซิงก์สด</span>
+          </button>
           <button type="button" id="btn-export-csv" class="btn btn-primary btn-sm">ส่งออก CSV</button>
           <button type="button" id="btn-clear-all" class="btn btn-danger btn-sm">ล้างทั้งหมด</button>
         </div>
@@ -1531,13 +1564,23 @@
         <button type="button" id="btn-test-sheets" class="btn">ส่งข้อมูลทดสอบ</button>
       </div>
 
+      <div class="field-block" style="padding:12px 14px; border-radius:var(--radius-md); background:var(--bg-elevated); border:1px solid var(--border-subtle);">
+        <div class="field-label" style="margin-bottom:4px;">
+          <span>สิทธิ์ผู้ดูแลระบบ (ADMIN Delete Guard)</span>
+          <span id="drawer-admin-status" class="tag-badge tag-local">ล็อกอยู่</span>
+        </div>
+        <span class="field-hint" style="margin-bottom:8px;">
+          รหัสผ่าน Admin ถูกเก็บเป็นความลับ (Secret) ใน Google Apps Script เท่านั้น ต้องยืนยันรหัสก่อนลบรายการหรือล้างข้อมูล
+        </span>
+        <button type="button" id="btn-drawer-admin-toggle" class="btn btn-sm">ปลดล็อกสิทธิ์ Admin</button>
+      </div>
+
       <div class="field-block">
         <label for="cfg-cooldown" class="field-label">
-          <span>กันบันทึกทะเบียนเดิมซ้ำ (Cooldown)</span>
+          <span>หน่วงเวลาบันทึกทะเบียนซ้ำ (Cooldown)</span>
           <span id="lbl-cooldown-val" class="tabular" style="color:var(--accent);">30 วินาที</span>
         </label>
-        <input type="range" id="cfg-cooldown" min="5" max="300" step="5" value="30" />
-        <span class="field-hint">ป้องกันการส่งข้อมูลซ้ำรัวๆ ขณะ รปภ. เดินผ่านรถคันเดิม</span>
+        <input type="range" id="cfg-cooldown" min="5" max="120" step="5" value="30" />
       </div>
 
       <div class="field-block">
@@ -1610,7 +1653,7 @@
   <div id="modal-clear" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-title" hidden>
     <div class="modal-box">
       <div class="section-head">
-        <h3 id="clear-title">ยืนยันการล้างข้อมูลทั้งหมด</h3>
+        <h3 id="clear-title">ยืนยันการล้างข้อมูลทั้งหมด (ADMIN)</h3>
       </div>
       <p style="margin:0 0 16px; color:var(--text-secondary); font-size:0.92rem;">
         การกดยืนยันจะลบรายการทั้งหมดบนหน้าเว็บ <strong>และล้างข้อมูลทั้งหมดใน Google Sheet</strong> ออกจากระบบทันที (ยังคงหัวตารางแถวที่ 1 ไว้)
@@ -1619,6 +1662,29 @@
         <button type="button" id="btn-clear-confirm" class="btn btn-danger">ยืนยันลบทั้งหมด (หน้าเว็บ + Google Sheet)</button>
         <button type="button" id="btn-clear-cancel" class="btn" style="background:transparent;">ยกเลิก</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Admin Secret Password Modal -->
+  <div id="modal-admin" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" hidden>
+    <div class="modal-box">
+      <div class="section-head">
+        <h3 id="admin-modal-title">ยืนยันรหัสผ่าน ADMIN</h3>
+        <button type="button" id="btn-admin-close" class="btn btn-sm">ปิด</button>
+      </div>
+      <form id="form-admin-auth" autocomplete="off">
+        <div class="field-block">
+          <label for="input-admin-password" class="field-label">รหัสผ่านผู้ดูแลระบบ (Secret Password)</label>
+          <input type="password" id="input-admin-password" class="input-box" placeholder="กรอกรหัสผ่าน Admin..." required />
+          <span id="admin-auth-hint" class="field-hint">
+            ระบบจะตรวจสอบรหัสผ่านกับ Google Apps Script Secret ก่อนอนุญาตให้ลบข้อมูล
+          </span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <button type="button" id="btn-admin-cancel" class="btn">ยกเลิก</button>
+          <button type="submit" id="btn-admin-submit" class="btn btn-primary">ยืนยันสิทธิ์</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1764,8 +1830,11 @@
          ======================================================================== */
       const KEYS = {
         SETTINGS: "alpr_vision_settings_v4",
-        LOGS: "alpr_vision_logs_v3"
+        LOGS: "alpr_vision_logs_v3",
+        ADMIN_SESSION: "alpr_admin_secret_session_v1"
       };
+
+      const SHEET_POLL_INTERVAL_MS = 6000;
 
       const state = {
         webhookUrl: getConfiguredSheetUrl(),
@@ -1780,11 +1849,17 @@
 
         isScanning: false,
         isProcessing: false,
+        isSyncingSheet: false,
         stream: null,
         torchOn: false,
         scanTimer: null,
+        sheetPollTimer: null,
         oledTimer: null,
         wakeLock: null,
+
+        // Admin Authentication State (Secret verified via Google Apps Script)
+        adminPassword: "",
+        pendingAdminAction: null,
 
         // เซ็นเซอร์วัดความเอียง (Gyroscope / Accelerometer)
         hasOrientationSensor: false,
@@ -1823,6 +1898,8 @@
         lblSheets: document.getElementById("lbl-sheets"),
 
         btnInstallPwa: document.getElementById("btn-install-pwa"),
+        btnAdminBadge: document.getElementById("btn-admin-badge"),
+        lblAdminBadge: document.getElementById("lbl-admin-badge"),
         btnOpenSettings: document.getElementById("btn-open-settings"),
         settingsDrawer: document.getElementById("settings-drawer"),
         btnCloseSettings: document.getElementById("btn-close-settings"),
@@ -1876,11 +1953,15 @@
         searchInput: document.getElementById("search-input"),
         filterChips: document.querySelectorAll(".filter-chip"),
         logFeed: document.getElementById("log-feed"),
+        btnSyncNow: document.getElementById("btn-sync-now"),
+        lblSyncTime: document.getElementById("lbl-sync-time"),
         btnExportCsv: document.getElementById("btn-export-csv"),
         btnClearAll: document.getElementById("btn-clear-all"),
 
         cfgSheetBadge: document.getElementById("cfg-sheet-badge"),
         cfgSheetHint: document.getElementById("cfg-sheet-hint"),
+        drawerAdminStatus: document.getElementById("drawer-admin-status"),
+        btnDrawerAdminToggle: document.getElementById("btn-drawer-admin-toggle"),
         cfgCooldown: document.getElementById("cfg-cooldown"),
         lblCooldownVal: document.getElementById("lbl-cooldown-val"),
         cfgInterval: document.getElementById("cfg-interval"),
@@ -1905,6 +1986,14 @@
         modalClear: document.getElementById("modal-clear"),
         btnClearCancel: document.getElementById("btn-clear-cancel"),
         btnClearConfirm: document.getElementById("btn-clear-confirm"),
+
+        modalAdmin: document.getElementById("modal-admin"),
+        formAdminAuth: document.getElementById("form-admin-auth"),
+        inputAdminPassword: document.getElementById("input-admin-password"),
+        adminAuthHint: document.getElementById("admin-auth-hint"),
+        btnAdminClose: document.getElementById("btn-admin-close"),
+        btnAdminCancel: document.getElementById("btn-admin-cancel"),
+        btnAdminSubmit: document.getElementById("btn-admin-submit"),
 
         modalPwa: document.getElementById("modal-pwa"),
         btnPwaClose: document.getElementById("btn-pwa-close"),
@@ -2060,6 +2149,9 @@
       function loadState() {
         state.webhookUrl = getConfiguredSheetUrl();
         try {
+          const savedAdmin = sessionStorage.getItem(KEYS.ADMIN_SESSION);
+          if (savedAdmin) state.adminPassword = savedAdmin;
+
           const rawCfg = localStorage.getItem(KEYS.SETTINGS);
           if (rawCfg) {
             const c = JSON.parse(rawCfg);
@@ -2086,21 +2178,50 @@
         } catch (_) {}
 
         syncSettingsUI();
+        syncAdminUI();
+      }
+
+      function syncAdminUI() {
+        const unlocked = Boolean(state.adminPassword);
+        if (el.btnAdminBadge) {
+          el.btnAdminBadge.style.borderColor = unlocked ? "rgba(52, 211, 153, 0.55)" : "";
+          el.btnAdminBadge.style.color = unlocked ? "var(--status-ok)" : "";
+          el.lblAdminBadge.textContent = unlocked ? "Admin ✓" : "Admin";
+        }
+        if (el.drawerAdminStatus) {
+          el.drawerAdminStatus.className = unlocked ? "tag-badge tag-synced" : "tag-badge tag-local";
+          el.drawerAdminStatus.textContent = unlocked ? "ปลดล็อกแล้ว" : "ล็อกอยู่";
+        }
+        if (el.btnDrawerAdminToggle) {
+          el.btnDrawerAdminToggle.textContent = unlocked ? "ล็อกสิทธิ์ Admin ทันที" : "ปลดล็อกสิทธิ์ Admin";
+        }
+      }
+
+      function setAdminSession(password) {
+        state.adminPassword = String(password || "");
+        try {
+          if (state.adminPassword) {
+            sessionStorage.setItem(KEYS.ADMIN_SESSION, state.adminPassword);
+          } else {
+            sessionStorage.removeItem(KEYS.ADMIN_SESSION);
+          }
+        } catch (_) {}
+        syncAdminUI();
       }
 
       function syncSettingsUI() {
-        el.cfgCooldown.value = state.cooldownSec;
-        el.lblCooldownVal.textContent = `${state.cooldownSec} วินาที`;
-        el.cfgInterval.value = state.intervalSec;
-        el.lblIntervalVal.textContent = `${state.intervalSec} วินาที`;
-        el.cfgMotion.value = state.motionThresholdPct;
-        el.lblMotionVal.textContent = `${state.motionThresholdPct}%`;
-        el.cfgConf.value = state.minConfidence;
-        el.lblConfVal.textContent = `${state.minConfidence}%`;
+        if (el.cfgCooldown) el.cfgCooldown.value = state.cooldownSec;
+        if (el.lblCooldownVal) el.lblCooldownVal.textContent = `${state.cooldownSec} วินาที`;
+        if (el.cfgInterval) el.cfgInterval.value = state.intervalSec;
+        if (el.lblIntervalVal) el.lblIntervalVal.textContent = `${state.intervalSec} วินาที`;
+        if (el.cfgMotion) el.cfgMotion.value = state.motionThresholdPct;
+        if (el.lblMotionVal) el.lblMotionVal.textContent = `${state.motionThresholdPct}%`;
+        if (el.cfgConf) el.cfgConf.value = state.minConfidence;
+        if (el.lblConfVal) el.lblConfVal.textContent = `${state.minConfidence}%`;
         if (el.cfgTiltGuard) el.cfgTiltGuard.checked = state.guardTiltLock;
         if (el.cfgTrimProvince) el.cfgTrimProvince.checked = state.trimProvince;
-        el.cfgRoi.checked = state.showRoi;
-        el.cfgSound.checked = state.soundEnabled;
+        if (el.cfgRoi) el.cfgRoi.checked = state.showRoi;
+        if (el.cfgSound) el.cfgSound.checked = state.soundEnabled;
 
         el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
 
@@ -2162,8 +2283,9 @@
       }
 
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && state.isScanning) {
-          enableWakeLock();
+        if (document.visibilityState === "visible") {
+          if (state.isScanning) enableWakeLock();
+          fetchLogsFromSheet(true);
         }
       });
 
@@ -2213,42 +2335,56 @@
       }
 
       /* ========================================================================
-         9. CAMERA STREAM, ROI MOTION DETECTOR, AUTO-DESKEW & FRAME ANALYZER
+         9. CAMERA STREAM, TORCH, MOTION DETECTION & AUTO-DESKEW PREPROCESSING
          ======================================================================== */
       function showCover(title, desc) {
-        stopCamera();
+        state.isScanning = false;
+        if (state.scanTimer) {
+          clearInterval(state.scanTimer);
+          state.scanTimer = null;
+        }
+        el.viewportBox.classList.remove("is-scanning");
+        el.hudCamStatus.textContent = "STANDBY";
+        el.lblToggleCam.textContent = "เปิดกล้องสแกน";
+        el.btnSnapNow.disabled = true;
         el.coverTitle.textContent = title;
         el.coverDesc.textContent = desc;
         el.viewportCover.hidden = false;
       }
 
       function stopCamera() {
-        if (state.scanTimer) {
-          clearInterval(state.scanTimer);
-          state.scanTimer = null;
-        }
         if (state.stream) {
           state.stream.getTracks().forEach((t) => t.stop());
           state.stream = null;
         }
-        el.video.srcObject = null;
-        state.isScanning = false;
         state.torchOn = false;
-        state.prevMotionData = null;
-
         el.btnTorch.hidden = true;
         el.btnTorch.classList.remove("btn-torch-on");
-        el.viewportBox.classList.remove("is-scanning");
-        el.hudCamStatus.textContent = "STANDBY";
-        el.lblToggleCam.textContent = "เปิดกล้องสแกน";
-        el.btnSnapNow.disabled = true;
-        el.motionMeterFill.style.width = "0%";
+        el.lblTorch.textContent = "ไฟฉาย";
         disableWakeLock();
+        showCover(
+          "พร้อมเริ่มตรวจจับป้ายทะเบียน",
+          "เปิดกล้องเพื่อสแกนต่อเนื่องพร้อมตัววัดระดับความเอียง (±15°) และล็อกหน้าจอไม่ให้ดับอัตโนมัติ"
+        );
+      }
+
+      async function toggleTorch() {
+        const track = state.stream?.getVideoTracks?.()?.[0];
+        if (!track) return;
+        try {
+          state.torchOn = !state.torchOn;
+          await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
+          el.btnTorch.classList.toggle("btn-torch-on", state.torchOn);
+          el.lblTorch.textContent = state.torchOn ? "ปิดไฟฉาย" : "ไฟฉาย";
+        } catch (_) {
+          state.torchOn = false;
+          showToast("อุปกรณ์นี้ไม่รองรับการเปิดไฟฉายผ่านเบราว์เซอร์");
+        }
       }
 
       function restartLoop() {
         if (state.scanTimer) clearInterval(state.scanTimer);
-        const ms = Math.max(350, Math.round(state.intervalSec * 1000));
+        const ms = Math.max(300, Math.round(state.intervalSec * 1000));
         state.scanTimer = setInterval(() => {
           if (state.isScanning && !state.isProcessing) {
             analyzeFrame(el.video, false);
@@ -2257,21 +2393,31 @@
       }
 
       async function startCamera() {
+        await requestMotionSensorPermission();
+        el.previewImg.style.display = "none";
+        el.video.style.display = "block";
+
+        if (state.stream && state.stream.active) {
+          state.isScanning = true;
+          el.viewportCover.hidden = true;
+          el.viewportBox.classList.add("is-scanning");
+          el.hudCamStatus.textContent = "LIVE SCAN";
+          el.lblToggleCam.textContent = "พักการสแกน";
+          el.btnSnapNow.disabled = false;
+          await enableWakeLock();
+          restartLoop();
+          return;
+        }
+
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showCover(
-            "เบราว์เซอร์ไม่รองรับการเปิดกล้อง",
-            "กรุณาเปิดผ่าน HTTPS (เช่น GitHub Pages) บน Chrome หรือ Safari รุ่นล่าสุด"
+            "เบราว์เซอร์ไม่รองรับกล้อง",
+            "กรุณาเปิดผ่าน HTTPS บน Chrome หรือ Safari รุ่นล่าสุด หรือใช้ปุ่ม 'อัปโหลดรูป'"
           );
           return;
         }
 
-        // ขอสิทธิ์อ่านเซ็นเซอร์วัดความเอียง (จำเป็นสำหรับ iPhone / iPad)
-        await requestMotionSensorPermission();
-
         try {
-          stopCamera();
-          el.hudCamStatus.textContent = "STARTING...";
-
           const stream = await navigator.mediaDevices.getUserMedia({
             video: {
               facingMode: { ideal: "environment" },
@@ -2281,89 +2427,110 @@
             audio: false
           });
 
-          const track = stream.getVideoTracks()[0];
-          if (track && typeof track.getCapabilities === "function") {
-            const caps = track.getCapabilities();
-            if (caps.focusMode && caps.focusMode.includes("continuous")) {
-              track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
-            }
-            if (caps.torch) {
-              el.btnTorch.hidden = false;
-            }
-          }
-
           state.stream = stream;
           el.video.srcObject = stream;
-          el.video.style.display = "block";
-          el.previewImg.style.display = "none";
-          el.viewportCover.hidden = true;
-
           await el.video.play();
+
+          const track = stream.getVideoTracks()[0];
+          const caps = track?.getCapabilities?.() || {};
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+            track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+          }
+          el.btnTorch.hidden = !caps.torch;
+
           state.isScanning = true;
+          el.viewportCover.hidden = true;
           el.viewportBox.classList.add("is-scanning");
-          el.hudCamStatus.textContent = "LIVE";
-          el.lblToggleCam.textContent = "หยุดกล้อง";
+          el.hudCamStatus.textContent = "LIVE SCAN";
+          el.lblToggleCam.textContent = "พักการสแกน";
           el.btnSnapNow.disabled = false;
 
-          enableWakeLock();
+          await enableWakeLock();
           restartLoop();
         } catch (err) {
           showCover(
             "ไม่สามารถเปิดกล้องได้",
-            "กรุณาอนุญาตสิทธิ์การใช้กล้องบนเบราว์เซอร์ หรือตรวจสอบว่าเปิดผ่านลิงก์ HTTPS แล้ว"
+            "กรุณาอนุญาตสิทธิ์การใช้กล้องในเบราว์เซอร์ และตรวจสอบว่าเปิดเว็บผ่าน HTTPS"
           );
+          showToast("ไม่สามารถเข้าถึงกล้องได้ กรุณาตรวจสอบสิทธิ์การอนุญาต");
         }
       }
 
-      async function toggleTorch() {
-        if (!state.stream) return;
-        const track = state.stream.getVideoTracks()[0];
-        if (!track) return;
-        try {
-          state.torchOn = !state.torchOn;
-          await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
-          el.btnTorch.classList.toggle("btn-torch-on", state.torchOn);
-          el.lblTorch.textContent = state.torchOn ? "ปิดไฟฉาย" : "ไฟฉาย";
-        } catch (_) {
-          state.torchOn = false;
-          showToast("อุปกรณ์นี้ไม่รองรับการเปิดไฟฉายขณะถ่ายวิดีโอ");
-        }
-      }
+      function computeMotionPct(sourceEl, sw, sh) {
+        const mc = el.motionCanvas;
+        const mctx = mc.getContext("2d", { willReadFrequently: true });
+        const mw = mc.width;
+        const mh = mc.height;
 
-      function detectMotion(sourceEl) {
-        const mw = el.motionCanvas.width;
-        const mh = el.motionCanvas.height;
-        const mctx = el.motionCanvas.getContext("2d", { willReadFrequently: true });
-        mctx.drawImage(sourceEl, 0, 0, mw, mh);
-        const frame = mctx.getImageData(0, 0, mw, mh).data;
+        const rx = Math.round(sw * 0.12);
+        const ry = Math.round(sh * 0.32);
+        const rw = Math.max(1, Math.round(sw * 0.76));
+        const rh = Math.max(1, Math.round(sh * 0.36));
+
+        mctx.drawImage(sourceEl, rx, ry, rw, rh, 0, 0, mw, mh);
+        const data = mctx.getImageData(0, 0, mw, mh).data;
 
         if (!state.prevMotionData) {
-          state.prevMotionData = new Uint8ClampedArray(frame);
+          state.prevMotionData = new Uint8ClampedArray(data);
           return 100;
         }
 
-        let diffSum = 0;
-        const pixels = mw * mh;
-        for (let i = 0; i < frame.length; i += 4) {
-          const lum1 = 0.299 * frame[i] + 0.587 * frame[i + 1] + 0.114 * frame[i + 2];
-          const lum2 = 0.299 * state.prevMotionData[i] + 0.587 * state.prevMotionData[i + 1] + 0.114 * state.prevMotionData[i + 2];
-          diffSum += Math.abs(lum1 - lum2);
+        let diffPixels = 0;
+        const totalPixels = mw * mh;
+        for (let i = 0; i < data.length; i += 4) {
+          const l1 = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+          const l2 = (state.prevMotionData[i] * 77 + state.prevMotionData[i + 1] * 150 + state.prevMotionData[i + 2] * 29) >> 8;
+          if (Math.abs(l1 - l2) > 22) diffPixels++;
         }
-        state.prevMotionData.set(frame);
 
-        const pct = Math.min(100, (diffSum / pixels / 255) * 100 * 3.2);
-        el.motionMeterFill.style.width = `${Math.min(100, pct * 6)}%`;
+        state.prevMotionData.set(data);
+        const pct = Math.min(100, Math.round((diffPixels / totalPixels) * 100));
+        el.motionMeterFill.style.width = `${Math.min(100, pct * 4)}%`;
         return pct;
       }
 
-      function computeOtsuThreshold(grayArr) {
-        const hist = new Int32Array(256);
-        for (let i = 0; i < grayArr.length; i++) hist[grayArr[i]]++;
+      function preprocessPlateCanvas(sourceEl, sw, sh) {
+        const rx = Math.round(sw * 0.12);
+        const ry = Math.round(sh * 0.32);
+        const rw = Math.max(1, Math.round(sw * 0.76));
+        const fullRh = Math.max(1, Math.round(sh * 0.36));
+        const rh = state.trimProvince ? Math.max(1, Math.round(fullRh * 0.78)) : fullRh;
 
-        const total = grayArr.length;
+        const targetW = 360;
+        const targetH = Math.max(70, Math.round((rh / rw) * targetW));
+        const pad = 14;
+
+        const wc = el.workCanvas;
+        wc.width = targetW + pad * 2;
+        wc.height = targetH + pad * 2;
+        const ctx = wc.getContext("2d", { willReadFrequently: true });
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, wc.width, wc.height);
+
+        ctx.save();
+        ctx.translate(wc.width / 2, wc.height / 2);
+        if (state.hasOrientationSensor && Math.abs(state.signedTiltDeg) > 1 && Math.abs(state.signedTiltDeg) <= 15) {
+          ctx.rotate((-state.signedTiltDeg * Math.PI) / 180);
+        }
+        ctx.drawImage(sourceEl, rx, ry, rw, rh, -targetW / 2, -targetH / 2, targetW, targetH);
+        ctx.restore();
+
+        const imgData = ctx.getImageData(pad, pad, targetW, targetH);
+        const px = imgData.data;
+        const hist = new Uint32Array(256);
+        const gray = new Uint8Array(targetW * targetH);
+
+        for (let i = 0, p = 0; i < px.length; i += 4, p++) {
+          const g = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+          gray[p] = g;
+          hist[g]++;
+        }
+
+        // Otsu automatic thresholding for crisp black Thai characters on white plate
+        const total = gray.length;
         let sum = 0;
         for (let t = 0; t < 256; t++) sum += t * hist[t];
-
         let sumB = 0;
         let wB = 0;
         let maxVar = 0;
@@ -2374,148 +2541,168 @@
           if (wB === 0) continue;
           const wF = total - wB;
           if (wF === 0) break;
-
           sumB += t * hist[t];
           const mB = sumB / wB;
           const mF = (sum - sumB) / wF;
-          const betweenVar = wB * wF * (mB - mF) * (mB - mF);
-
-          if (betweenVar > maxVar) {
-            maxVar = betweenVar;
+          const between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > maxVar) {
+            maxVar = between;
             threshold = t;
           }
         }
-        return threshold;
+
+        for (let i = 0, p = 0; i < px.length; i += 4, p++) {
+          const val = gray[p] < threshold ? 0 : 255;
+          px[i] = val;
+          px[i + 1] = val;
+          px[i + 2] = val;
+          px[i + 3] = 255;
+        }
+        ctx.putImageData(imgData, pad, pad);
+
+        const tctx = el.roiThumb.getContext("2d");
+        tctx.drawImage(wc, 0, 0, el.roiThumb.width, el.roiThumb.height);
+
+        return wc;
       }
 
-      async function analyzeFrame(sourceEl, forceSave = false) {
+      async function analyzeFrame(sourceEl, forceBypassMotion = false) {
         if (state.isProcessing) return;
+
+        if (!forceBypassMotion && state.guardTiltLock && state.hasOrientationSensor) {
+          if (state.isPhoneLowered) {
+            el.telemetryMsg.textContent = "พักสแกน (ลดกล้องลง)";
+            return;
+          }
+          if (state.currentTiltDeg > 15) {
+            el.telemetryMsg.textContent = `พักสแกน (เอียง ${Math.round(state.currentTiltDeg)}°)`;
+            return;
+          }
+        }
 
         const sw = sourceEl.videoWidth || sourceEl.naturalWidth || 0;
         const sh = sourceEl.videoHeight || sourceEl.naturalHeight || 0;
         if (!sw || !sh) return;
 
-        const isStaticImg = sourceEl === el.previewImg;
-
-        // 1. ระบบป้องกันการสแกนขณะ รปภ. ลดมือลงข้างตัว หรือเอียงเกิน 15° ระหว่างเดิน
-        if (!isStaticImg && !forceSave && state.guardTiltLock && state.hasOrientationSensor) {
-          if (state.isPhoneLowered) {
-            el.telemetryMsg.textContent = "พักสแกน: ลดกล้องลงขณะเดิน";
-            return;
-          }
-          if (state.currentTiltDeg > 15) {
-            el.telemetryMsg.textContent = `พักสแกน: กล้องเอียง ${Math.round(state.currentTiltDeg)}° (>15°)`;
-            return;
-          }
-        }
-
-        if (!forceSave) {
-          const motionPct = detectMotion(sourceEl);
-          if (motionPct < state.motionThresholdPct) {
-            el.telemetryMsg.textContent = `นิ่ง (${motionPct.toFixed(1)}%) • ประหยัดไฟ`;
-            return;
-          }
+        if (!forceBypassMotion) {
+          const motionPct = computeMotionPct(sourceEl, sw, sh);
+          if (motionPct < state.motionThresholdPct) return;
         }
 
         if (!state.ocrReady || !state.ocrWorker) {
-          el.telemetryMsg.textContent = "รอโมเดล OCR โหลดเสร็จ...";
+          el.telemetryMsg.textContent = "กำลังเตรียมโมเดล OCR...";
           return;
         }
 
         state.isProcessing = true;
+        el.hudOcrStatus.textContent = "OCR: กำลังอ่าน...";
         const t0 = performance.now();
-        el.telemetryMsg.textContent = "กำลังอ่านป้ายทะเบียน...";
 
         try {
-          const rx = isStaticImg ? 0 : Math.round(sw * 0.14);
-          const ry = isStaticImg ? 0 : Math.round(sh * 0.34);
-          const rw = isStaticImg ? sw : Math.round(sw * 0.72);
-          const rh = isStaticImg ? sh : Math.round(sh * 0.32);
-
-          const effectiveRh = (state.trimProvince && (rw / Math.max(1, rh)) >= 1.6)
-            ? Math.round(rh * 0.78)
-            : rh;
-
-          const innerW = 340;
-          const innerH = Math.max(76, Math.round((effectiveRh / Math.max(1, rw)) * innerW));
-          const pad = 16;
-
-          el.workCanvas.width = innerW + pad * 2;
-          el.workCanvas.height = innerH + pad * 2;
-
-          const wctx = el.workCanvas.getContext("2d", { willReadFrequently: true });
-          wctx.fillStyle = "#ffffff";
-          wctx.fillRect(0, 0, el.workCanvas.width, el.workCanvas.height);
-
-          // หมุนภาพชดเชยความเอียงเล็กน้อย (±1° ถึง ±15°) ให้อัตโนมัติจากเซ็นเซอร์มือถือ
-          const deskewDeg = (!isStaticImg && state.hasOrientationSensor && Math.abs(state.signedTiltDeg) >= 1.5 && Math.abs(state.signedTiltDeg) <= 15)
-            ? -state.signedTiltDeg
-            : 0;
-
-          if (deskewDeg !== 0) {
-            wctx.save();
-            wctx.translate(el.workCanvas.width / 2, el.workCanvas.height / 2);
-            wctx.rotate((deskewDeg * Math.PI) / 180);
-            wctx.drawImage(sourceEl, rx, ry, rw, effectiveRh, -innerW / 2, -innerH / 2, innerW, innerH);
-            wctx.restore();
-          } else {
-            wctx.drawImage(sourceEl, rx, ry, rw, effectiveRh, pad, pad, innerW, innerH);
-          }
-
-          const imgData = wctx.getImageData(pad, pad, innerW, innerH);
-          const d = imgData.data;
-          const grayArr = new Uint8Array(innerW * innerH);
-
-          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-            grayArr[p] = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-          }
-
-          const otsuT = computeOtsuThreshold(grayArr);
-          const edgeMarginX = Math.round(innerW * 0.03);
-          const edgeMarginY = Math.round(innerH * 0.05);
-
-          for (let y = 0; y < innerH; y++) {
-            for (let x = 0; x < innerW; x++) {
-              const p = y * innerW + x;
-              const idx = p * 4;
-              const isBorderNoise = x < edgeMarginX || x >= innerW - edgeMarginX || y < edgeMarginY || y >= innerH - edgeMarginY;
-              const val = (!isBorderNoise && grayArr[p] < otsuT) ? 0 : 255;
-              d[idx] = d[idx + 1] = d[idx + 2] = val;
-              d[idx + 3] = 255;
-            }
-          }
-          wctx.putImageData(imgData, pad, pad);
-
-          const tctx = el.roiThumb.getContext("2d");
-          tctx.fillStyle = "#ffffff";
-          tctx.fillRect(0, 0, el.roiThumb.width, el.roiThumb.height);
-          tctx.drawImage(el.workCanvas, 0, 0, el.roiThumb.width, el.roiThumb.height);
-
-          const result = await state.ocrWorker.recognize(el.workCanvas);
+          const processedCanvas = preprocessPlateCanvas(sourceEl, sw, sh);
+          const result = await state.ocrWorker.recognize(processedCanvas);
           const elapsedMs = Math.round(performance.now() - t0);
           const rawText = result?.data?.text || "";
           const conf = Number(result?.data?.confidence || 0);
           const plate = cleanPlate(rawText);
 
-          if (plate && (forceSave || conf >= state.minConfidence)) {
-            registerPlate(plate, conf, forceSave, isStaticImg ? "Image Upload" : "Patrol Cam", elapsedMs);
-          } else if (plate) {
-            el.telemetryMsg.textContent = `พบ ${plate} (${conf.toFixed(0)}% • ${elapsedMs}ms)`;
-          } else {
-            el.telemetryMsg.textContent = forceSave
-              ? `ไม่พบป้ายทะเบียน (${elapsedMs}ms)`
-              : `เฝ้าตรวจจับ (${elapsedMs}ms)`;
+          if (plate && conf >= state.minConfidence) {
+            const srcLabel = sourceEl === el.previewImg ? "Image Upload" : "Patrol Cam";
+            registerPlate(plate, conf, forceBypassMotion, srcLabel, elapsedMs);
+          } else if (forceBypassMotion) {
+            el.telemetryMsg.textContent = plate
+              ? `พบ ${plate} แต่ความแม่นยำต่ำ (${conf.toFixed(0)}%)`
+              : "ไม่พบเลขทะเบียนที่ชัดเจนในกรอบ";
           }
         } catch (_) {
-          el.telemetryMsg.textContent = "ประมวลผลเฟรมผิดพลาด";
+          el.telemetryMsg.textContent = "เกิดข้อผิดพลาดขณะประมวลผลภาพ";
         } finally {
           state.isProcessing = false;
+          el.hudOcrStatus.textContent = "OCR: พร้อม";
         }
       }
 
       /* ========================================================================
-         10. GOOGLE SHEETS TWO-WAY SYNC & RECORD REGISTRATION
+         10. GOOGLE SHEETS REAL-TIME SYNC, ADMIN GUARD & RECORD REGISTRATION
          ======================================================================== */
+      async function fetchLogsFromSheet(silent = false) {
+        if (!state.webhookUrl || state.isSyncingSheet) return;
+        state.isSyncingSheet = true;
+        if (!silent && el.lblSyncTime) {
+          el.lblSyncTime.textContent = "กำลังซิงก์...";
+        }
+
+        try {
+          const sep = state.webhookUrl.includes("?") ? "&" : "?";
+          const url = `${state.webhookUrl}${sep}action=list&_t=${Date.now()}`;
+          const res = await fetch(url, { method: "GET", mode: "cors", cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+          const json = await res.json();
+          if (json && json.status === "success" && Array.isArray(json.records)) {
+            const remoteRecords = json.records.map((r, idx) => {
+              const ts = String(r.timestamp || "").trim();
+              const plate = String(r.plate || "").trim();
+              const confNum = parseFloat(String(r.confidence || "90").replace("%", "")) || 90;
+              return {
+                id: `sheet_${r.rowNumber || idx}_${ts}_${plate}`,
+                rowNumber: Number(r.rowNumber || 0),
+                timestamp: ts,
+                plate,
+                confidence: confNum,
+                source: String(r.source || "Google Sheet"),
+                syncStatus: "synced"
+              };
+            });
+
+            // คงรายการที่เพิ่งสแกนบนเครื่องนี้และกำลังส่งขึ้น Sheet (pending) ไว้ไม่ให้หายระหว่างรอ
+            const pendingLocal = state.logs.filter((item) => item.syncStatus === "pending");
+            const merged = [...pendingLocal];
+
+            remoteRecords.forEach((rem) => {
+              const dupPending = merged.some(
+                (p) => p.plate === rem.plate && p.timestamp === rem.timestamp
+              );
+              if (!dupPending) merged.push(rem);
+
+              // อัปเดตเวลา Cooldown ข้ามเครื่อง (ป้องกัน รปภ. หลายคนสแกนรถคันเดียวกันซ้ำ)
+              const parsedMs = Date.parse(rem.timestamp.replace(" ", "T") + "+07:00");
+              if (!Number.isNaN(parsedMs)) {
+                const prevMs = state.recentPlates.get(rem.plate) || 0;
+                if (parsedMs > prevMs) state.recentPlates.set(rem.plate, parsedMs);
+              }
+            });
+
+            state.logs = merged;
+            saveLogs();
+            renderAll();
+
+            el.pillSheets.className = "pill is-ok";
+            el.lblSheets.textContent = "Sheets สด";
+            if (el.lblSyncTime) {
+              el.lblSyncTime.textContent = `สด ${new Date().toTimeString().slice(0, 5)}`;
+            }
+          }
+        } catch (_) {
+          if (!silent && el.lblSyncTime) {
+            el.lblSyncTime.textContent = "ซิงก์ไม่สำเร็จ";
+          }
+        } finally {
+          state.isSyncingSheet = false;
+        }
+      }
+
+      function startSheetRealtimePolling() {
+        if (state.sheetPollTimer) clearInterval(state.sheetPollTimer);
+        if (!state.webhookUrl) return;
+        fetchLogsFromSheet(false);
+        state.sheetPollTimer = setInterval(() => {
+          if (document.visibilityState === "visible") {
+            fetchLogsFromSheet(true);
+          }
+        }, SHEET_POLL_INTERVAL_MS);
+      }
+
       async function sendSheetAction(payload) {
         if (!state.webhookUrl) return { ok: false, data: null };
         try {
@@ -2590,8 +2777,28 @@
             record.syncStatus = status;
             saveLogs();
             renderAll();
+            if (status === "synced") {
+              fetchLogsFromSheet(true);
+            }
           });
         }
+      }
+
+      function requestAdminAuthorization(callback) {
+        if (!state.webhookUrl) {
+          showToast("กรุณาใส่ URL Google Sheet ในโค้ด GitHub และตั้งค่า ADMIN_PASSWORD Secret ก่อน");
+          return;
+        }
+        if (state.adminPassword) {
+          callback(state.adminPassword);
+          return;
+        }
+        state.pendingAdminAction = callback;
+        el.inputAdminPassword.value = "";
+        el.adminAuthHint.style.color = "";
+        el.adminAuthHint.textContent = "ระบบจะตรวจสอบรหัสผ่านกับ Google Apps Script Secret ก่อนอนุญาตให้ลบข้อมูล";
+        el.modalAdmin.hidden = false;
+        setTimeout(() => el.inputAdminPassword.focus(), 50);
       }
 
       async function deleteRowById(targetId) {
@@ -2599,30 +2806,49 @@
         const index = state.logs.findIndex((item) => String(item.id) === normalizedId);
         if (index === -1) return;
 
-        const [removedItem] = state.logs.splice(index, 1);
-        saveLogs();
-        renderAll();
+        const targetItem = state.logs[index];
 
-        if (!state.webhookUrl) {
-          showToast(`ลบ ${removedItem.plate} บนหน้าเว็บแล้ว (กรุณาใส่ URL ในโค้ด GitHub เพื่อลบใน Google Sheet)`);
-          return;
-        }
+        requestAdminAuthorization(async (adminPwd) => {
+          const cardEl = el.logFeed.querySelector(`[data-id="${CSS.escape(normalizedId)}"]`);
+          if (cardEl) cardEl.classList.add("is-deleting");
 
-        showToast(`กำลังลบทะเบียน ${removedItem.plate} ออกจาก Google Sheet...`);
-        const res = await sendSheetAction({
-          action: "delete",
-          timestamp: removedItem.timestamp,
-          plate: removedItem.plate
+          showToast(`กำลังตรวจสอบสิทธิ์ Admin และลบ ${targetItem.plate} จาก Google Sheet...`);
+          const res = await sendSheetAction({
+            action: "delete",
+            adminPassword: adminPwd,
+            rowNumber: targetItem.rowNumber || 0,
+            timestamp: targetItem.timestamp,
+            plate: targetItem.plate
+          });
+
+          if (cardEl) cardEl.classList.remove("is-deleting");
+
+          if (res.data?.code === "UNAUTHORIZED") {
+            setAdminSession("");
+            showToast("ปฏิเสธการลบ: รหัสผ่าน ADMIN ไม่ถูกต้อง");
+            return;
+          }
+
+          if (res.data?.code === "ADMIN_PASSWORD_NOT_SET") {
+            setAdminSession("");
+            showToast("ยังไม่ได้ตั้งค่า Secret (ADMIN_PASSWORD) ใน Google Apps Script");
+            return;
+          }
+
+          const deletedCount = Number(res.data?.deleted ?? -1);
+          if (res.ok && deletedCount > 0) {
+            state.logs = state.logs.filter((item) => String(item.id) !== normalizedId);
+            saveLogs();
+            renderAll();
+            showToast(`ลบทะเบียน ${targetItem.plate} ออกจาก Google Sheet เรียบร้อยแล้ว`);
+            fetchLogsFromSheet(true);
+          } else if (res.ok && deletedCount === 0) {
+            showToast(`ไม่พบแถว ${targetItem.plate} ใน Google Sheet กำลังซิงก์ข้อมูลล่าสุด...`);
+            fetchLogsFromSheet(false);
+          } else {
+            showToast(`ไม่สามารถลบ ${targetItem.plate} ใน Google Sheet ได้ กรุณาลองใหม่`);
+          }
         });
-
-        const deletedCount = Number(res.data?.deleted ?? -1);
-        if (res.ok && deletedCount > 0) {
-          showToast(`ลบทะเบียน ${removedItem.plate} ออกจากหน้าเว็บและ Google Sheet เรียบร้อยแล้ว`);
-        } else if (res.ok && deletedCount === 0) {
-          showToast(`ลบ ${removedItem.plate} บนหน้าเว็บแล้ว แต่ไม่พบแถวนี้ใน Google Sheet`);
-        } else {
-          showToast(`ลบ ${removedItem.plate} บนหน้าเว็บแล้ว แต่ลบใน Google Sheet ไม่สำเร็จ`);
-        }
       }
 
       /* ========================================================================
@@ -2775,6 +3001,12 @@
       function closeEditModal() {
         state.editingId = null;
         el.modalEdit.hidden = true;
+      }
+
+      function closeAdminModal() {
+        state.pendingAdminAction = null;
+        el.inputAdminPassword.value = "";
+        el.modalAdmin.hidden = true;
       }
 
       async function commitEditPlate() {
@@ -3021,46 +3253,116 @@
         el.btnEditCancel.addEventListener("click", closeEditModal);
         el.btnEditSave.addEventListener("click", commitEditPlate);
 
+        // Admin Auth Modal & Header/Drawer Lock Controls
+        const handleAdminBadgeClick = () => {
+          if (state.adminPassword) {
+            setAdminSession("");
+            showToast("ล็อกสิทธิ์ Admin เรียบร้อยแล้ว");
+          } else {
+            requestAdminAuthorization(() => {
+              showToast("ปลดล็อกสิทธิ์ Admin สำเร็จ (สามารถลบรายการได้ในเซสชันนี้)");
+            });
+          }
+        };
+        el.btnAdminBadge.addEventListener("click", handleAdminBadgeClick);
+        el.btnDrawerAdminToggle.addEventListener("click", () => {
+          closeSettingsDrawer();
+          handleAdminBadgeClick();
+        });
+
+        el.btnAdminClose.addEventListener("click", closeAdminModal);
+        el.btnAdminCancel.addEventListener("click", closeAdminModal);
+
+        el.formAdminAuth.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const pwd = el.inputAdminPassword.value.trim();
+          if (!pwd) return;
+
+          el.btnAdminSubmit.disabled = true;
+          el.btnAdminSubmit.textContent = "กำลังตรวจสอบ...";
+
+          const res = await sendSheetAction({
+            action: "verify_admin",
+            adminPassword: pwd
+          });
+
+          el.btnAdminSubmit.disabled = false;
+          el.btnAdminSubmit.textContent = "ยืนยันสิทธิ์";
+
+          if (res.ok && res.data?.authorized) {
+            setAdminSession(pwd);
+            const nextFn = state.pendingAdminAction;
+            closeAdminModal();
+            if (typeof nextFn === "function") nextFn(pwd);
+          } else if (res.data?.code === "ADMIN_PASSWORD_NOT_SET") {
+            el.adminAuthHint.style.color = "var(--status-err)";
+            el.adminAuthHint.textContent = "ยังไม่ได้ตั้งค่า Script Property 'ADMIN_PASSWORD' ใน Google Apps Script";
+          } else {
+            el.adminAuthHint.style.color = "var(--status-err)";
+            el.adminAuthHint.textContent = "รหัสผ่าน Admin ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง";
+            el.inputAdminPassword.select();
+          }
+        });
+
+        el.btnSyncNow.addEventListener("click", () => {
+          if (!state.webhookUrl) {
+            showToast("ยังไม่ได้ใส่ URL Google Sheet ในโค้ด GitHub");
+            return;
+          }
+          fetchLogsFromSheet(false);
+        });
+
         el.btnExportCsv.addEventListener("click", exportCsv);
         el.btnClearAll.addEventListener("click", () => {
-          el.btnClearConfirm.textContent = state.webhookUrl
-            ? "ยืนยันลบทั้งหมด (หน้าเว็บ + Google Sheet)"
-            : "ยืนยันลบทั้งหมด (หน้าเว็บ)";
-          el.modalClear.hidden = false;
+          requestAdminAuthorization(() => {
+            el.btnClearConfirm.textContent = "ยืนยันลบทั้งหมด (หน้าเว็บ + Google Sheet)";
+            el.modalClear.hidden = false;
+          });
         });
 
         el.btnClearCancel.addEventListener("click", () => (el.modalClear.hidden = true));
 
         el.btnClearConfirm.addEventListener("click", async () => {
+          if (!state.adminPassword) {
+            el.modalClear.hidden = true;
+            requestAdminAuthorization(() => {
+              el.modalClear.hidden = false;
+            });
+            return;
+          }
+
           el.btnClearConfirm.disabled = true;
           el.btnClearConfirm.textContent = "กำลังลบข้อมูลทั้งหมดใน Google Sheet...";
 
-          let sheetOk = false;
-          if (state.webhookUrl) {
-            const res = await sendSheetAction({ action: "clear" });
-            sheetOk = res.ok && res.data?.action === "clear";
-          }
+          const res = await sendSheetAction({
+            action: "clear",
+            adminPassword: state.adminPassword
+          });
 
           el.btnClearConfirm.disabled = false;
           el.btnClearConfirm.textContent = "ยืนยันลบทั้งหมด (หน้าเว็บ + Google Sheet)";
           el.modalClear.hidden = true;
 
-          state.logs = [];
-          state.recentPlates.clear();
-          saveLogs();
-          renderAll();
+          if (res.data?.code === "UNAUTHORIZED") {
+            setAdminSession("");
+            showToast("ปฏิเสธการล้างข้อมูล: รหัสผ่าน ADMIN ไม่ถูกต้อง");
+            return;
+          }
 
-          if (!state.webhookUrl) {
-            showToast("ล้างหน้าเว็บแล้ว (ยังไม่ได้ใส่ URL Google Sheet ในโค้ด GitHub)");
-          } else if (sheetOk) {
+          if (res.ok && res.data?.action === "clear") {
+            state.logs = [];
+            state.recentPlates.clear();
+            saveLogs();
+            renderAll();
             showToast("ล้างข้อมูลทั้งหมดทั้งหน้าเว็บและ Google Sheet เรียบร้อยแล้ว");
           } else {
-            showToast("ล้างหน้าเว็บแล้ว แต่ล้าง Google Sheet ไม่สำเร็จ");
+            showToast("ล้าง Google Sheet ไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อ");
           }
         });
 
         window.addEventListener("beforeunload", () => {
           stopCamera();
+          if (state.sheetPollTimer) clearInterval(state.sheetPollTimer);
           if (state.ocrWorker) state.ocrWorker.terminate().catch(() => {});
         });
       }
@@ -3072,6 +3374,7 @@
       loadState();
       bindEvents();
       renderAll();
+      startSheetRealtimePolling();
       initOcr();
     })();
   </script>
