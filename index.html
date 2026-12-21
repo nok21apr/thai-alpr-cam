@@ -2249,10 +2249,13 @@
           plate: removedItem.plate
         });
 
-        if (res.ok) {
+        const deletedCount = Number(res.data?.deleted ?? -1);
+        if (res.ok && deletedCount > 0) {
           showToast(`ลบทะเบียน ${removedItem.plate} ออกจากหน้าเว็บและ Google Sheet เรียบร้อยแล้ว`);
+        } else if (res.ok && deletedCount === 0) {
+          showToast(`ลบ ${removedItem.plate} บนหน้าเว็บแล้ว แต่ไม่พบแถวนี้ใน Google Sheet`);
         } else {
-          showToast(`ลบ ${removedItem.plate} บนหน้าเว็บแล้ว แต่ลบใน Google Sheet ไม่สำเร็จ (ตรวจเช็กการ Deploy Apps Script)`);
+          showToast(`ลบ ${removedItem.plate} บนหน้าเว็บแล้ว แต่ลบใน Google Sheet ไม่สำเร็จ (ตรวจเช็กการ Deploy Apps Script เวอร์ชันใหม่)`);
         }
       }
 
@@ -2421,6 +2424,8 @@
           return;
         }
 
+        const oldPlate = rec.plate;
+        const oldTimestamp = rec.timestamp;
         rec.plate = clean;
         rec.timestamp = nowTimestamp(new Date());
         closeEditModal();
@@ -2429,7 +2434,16 @@
         if (state.webhookUrl) {
           rec.syncStatus = "pending";
           renderAll();
-          rec.syncStatus = await syncRecordToSheets(rec);
+          const res = await sendSheetAction({
+            action: "update",
+            oldPlate,
+            oldTimestamp,
+            timestamp: rec.timestamp,
+            plate: rec.plate,
+            confidence: `${Number(rec.confidence).toFixed(1)}%`,
+            source: rec.source || "Web App"
+          });
+          rec.syncStatus = res.ok ? "synced" : "error";
         }
         saveLogs();
         renderAll();
@@ -2655,13 +2669,6 @@
         });
 
         el.btnClearCancel.addEventListener("click", () => (el.modalClear.hidden = true));
-        // Export & Clear All Modal Actions (Forced to Google Sheet)
-        el.btnExportCsv.addEventListener("click", exportCsv);
-        el.btnClearAll.addEventListener("click", () => {
-          el.modalClear.hidden = false;
-        });
-
-        el.btnClearCancel.addEventListener("click", () => (el.modalClear.hidden = true));
 
         el.btnClearConfirm.addEventListener("click", async () => {
           el.btnClearConfirm.disabled = true;
@@ -2670,7 +2677,7 @@
           let sheetOk = false;
           if (state.webhookUrl) {
             const res = await sendSheetAction({ action: "clear" });
-            sheetOk = res.ok;
+            sheetOk = res.ok && res.data?.action === "clear";
           }
 
           el.btnClearConfirm.disabled = false;
