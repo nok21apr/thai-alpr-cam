@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1417'/%3E%3Crect x='12' y='21' width='40' height='22' rx='4' fill='%23f8fafc' stroke='%232dd4bf' stroke-width='3'/%3E%3Cline x1='8' y1='32' x2='56' y2='32' stroke='%2314b8a6' stroke-width='3'/%3E%3C/svg%3E" />
 
   <script>
-    // ดักจับเหตุการณ์ติดตั้งแอป (beforeinstallprompt) และสร้างไอคอน + Manifest ทันทีตั้งแต่โหลดหน้า
+    // ดักจับเหตุการณ์ติดตั้งแอป (beforeinstallprompt) และสร้างไอคอน + Data Manifest ทันที
     window.__deferredInstallPrompt = null;
     window.addEventListener("beforeinstallprompt", function (e) {
       e.preventDefault();
@@ -132,9 +132,8 @@
           ]
         };
 
-        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
-        const manifestUrl = URL.createObjectURL(manifestBlob);
-        setHeadLink("manifest", manifestUrl);
+        const manifestDataUrl = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifestObj));
+        setHeadLink("manifest", manifestDataUrl);
 
         if ("serviceWorker" in navigator && location.protocol === "https:") {
           navigator.serviceWorker.register("./sw.js").catch(function () {});
@@ -719,19 +718,19 @@
 
   <div id="modal-pwa" class="modal-overlay" hidden>
     <div class="modal-box">
-      <div class="section-head"><h3>ติดตั้งแอปบนหน้าจอหลัก</h3><button type="button" id="btn-pwa-close" class="btn btn-sm">ปิด</button></div>
-      <div id="pwa-status-note" class="pwa-status-box">พร้อมติดตั้งลงหน้าจอหลักเพื่อใช้งานแบบเต็มจอ</div>
+      <div class="section-head"><h3>ติดตั้งแอปบนอุปกรณ์</h3><button type="button" id="btn-pwa-close" class="btn btn-sm">ปิด</button></div>
+      <div id="pwa-status-note" class="pwa-status-box">พร้อมติดตั้งลงบนอุปกรณ์เพื่อใช้งานแบบเต็มจอ</div>
       <div style="display:flex; align-items:flex-start; gap:12px; margin-bottom:14px;">
         <img id="pwa-icon-preview" width="56" height="56" alt="ไอคอนแอป ALPR" style="border-radius:12px; flex-shrink:0;" />
         <div style="font-size:0.84rem; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
-          <span>• <strong>Android (Chrome):</strong> กดปุ่ม <strong>"ติดตั้งแอป"</strong> ด้านล่าง หรือกดเมนู <strong>⋮</strong> &gt; <strong>"ติดตั้งแอป"</strong></span>
-          <span>• <strong>iPhone / iPad (Safari):</strong> กดปุ่ม <strong>"ติดตั้งแอป"</strong> ด้านล่าง หรือปุ่มแชร์ <strong>[↑]</strong> &gt; <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></span>
-          <span>• <strong>หากเปิดจาก LINE:</strong> กดเมนูมุมขวาบนเลือก <strong>"เปิดในเบราว์เซอร์เริ่มต้น"</strong> ก่อนติดตั้ง</span>
+          <span>• <strong>คอมพิวเตอร์ (Chrome / Edge):</strong> กดไอคอน <strong>ติดตั้งแอป [⊕]</strong> ที่แถบช่องใส่ URL ด้านบน หรือเมนู <strong>⋮</strong> &gt; <strong>ติดตั้ง Thai ALPR Vision</strong></span>
+          <span>• <strong>Android (Chrome):</strong> กดเมนู <strong>⋮</strong> มุมขวาบน &gt; <strong>ติดตั้งแอป</strong></span>
+          <span>• <strong>iPhone / iPad (Safari):</strong> กดปุ่มแชร์ <strong>[↑]</strong> ด้านล่าง &gt; <strong>เพิ่มไปยังหน้าจอโฮม</strong></span>
         </div>
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:10px;">
-        <button type="button" id="btn-pwa-cancel" class="btn">ปิด</button>
-        <button type="button" id="btn-pwa-install-now" class="btn btn-primary">ติดตั้งแอป</button>
+      <div id="pwa-modal-actions" style="display:grid; grid-template-columns:1fr; gap:10px;">
+        <button type="button" id="btn-pwa-install-now" class="btn btn-primary" hidden>ติดตั้งลงอุปกรณ์ทันที</button>
+        <button type="button" id="btn-pwa-cancel" class="btn">ปิดหน้าต่าง</button>
       </div>
     </div>
   </div>
@@ -914,13 +913,14 @@
         inputAdminPassword: document.getElementById("input-admin-password"), adminAuthHint: document.getElementById("admin-auth-hint"),
         btnAdminClose: document.getElementById("btn-admin-close"), btnAdminCancel: document.getElementById("btn-admin-cancel"), btnAdminSubmit: document.getElementById("btn-admin-submit"),
         modalPwa: document.getElementById("modal-pwa"), pwaStatusNote: document.getElementById("pwa-status-note"),
+        pwaModalActions: document.getElementById("pwa-modal-actions"),
         btnPwaClose: document.getElementById("btn-pwa-close"), btnPwaCancel: document.getElementById("btn-pwa-cancel"),
         btnPwaInstallNow: document.getElementById("btn-pwa-install-now"), pwaIconPreview: document.getElementById("pwa-icon-preview"),
         toastStack: document.getElementById("toast-stack")
       };
 
       // =======================================================================
-      // 1. ตั้งค่าหน้าต่างติดตั้งแอป PWA และจัดการปุ่มติดตั้ง
+      // 1. ระบบติดตั้งแอป PWA (ไม่เด้งหน้าต่าง Share)
       // =======================================================================
       function updatePwaModalState() {
         if (el.pwaIconPreview && window.__alprIcon192) {
@@ -931,67 +931,48 @@
         const isLineOrInApp = /Line\/|FBAN|FBAV|Instagram/i.test(ua);
         const isIos = /iPhone|iPad|iPod/i.test(ua);
 
+        if (el.btnPwaInstallNow && el.pwaModalActions) {
+          const canDirectInstall = Boolean(promptObj);
+          el.btnPwaInstallNow.hidden = !canDirectInstall;
+          el.pwaModalActions.style.gridTemplateColumns = canDirectInstall ? "1.4fr 1fr" : "1fr";
+        }
+
         if (!el.pwaStatusNote) return;
         if (promptObj) {
-          el.pwaStatusNote.textContent = "✅ เบราว์เซอร์พร้อมติดตั้งแล้ว กดปุ่ม \"ติดตั้งแอป\" ด้านล่างได้เลย";
+          el.pwaStatusNote.textContent = "✅ พร้อมติดตั้งลงบนอุปกรณ์แล้ว กดปุ่ม \"ติดตั้งลงอุปกรณ์ทันที\" ได้เลย";
         } else if (isLineOrInApp) {
-          el.pwaStatusNote.textContent = "⚠️ เปิดผ่านแอปแชทอยู่ กด \"ติดตั้งแอป\" เพื่อคัดลอกลิงก์ไปเปิดใน Chrome/Safari";
+          el.pwaStatusNote.textContent = "⚠️ เปิดผ่านแอปแชทอยู่ กดเมนูมุมขวาบนเลือก \"เปิดในเบราว์เซอร์เริ่มต้น\" ก่อนติดตั้ง";
         } else if (isIos) {
-          el.pwaStatusNote.textContent = "ℹ️ กดปุ่ม \"ติดตั้งแอป\" ด้านล่าง แล้วเลือก \"เพิ่มไปยังหน้าจอโฮม\"";
+          el.pwaStatusNote.textContent = "ℹ️ บน iPhone/iPad ให้กดปุ่มแชร์ [↑] ด้านล่างของ Safari แล้วเลือก \"เพิ่มไปยังหน้าจอโฮม\"";
         } else {
-          el.pwaStatusNote.textContent = "ℹ️ กดปุ่ม \"ติดตั้งแอป\" ด้านล่าง หรือเปิดเมนู ⋮ ของเบราว์เซอร์ > \"ติดตั้งแอป\"";
+          el.pwaStatusNote.textContent = "ℹ️ กดไอคอนติดตั้ง [⊕] ที่ช่องใส่ URL ด้านบน หรือเปิดเมนูเบราว์เซอร์ > \"ติดตั้งแอป\"";
         }
       }
 
-      async function triggerPwaInstallFlow() {
-        const promptObj = state.deferredInstallPrompt || window.__deferredInstallPrompt;
-        if (promptObj) {
-          try {
-            await promptObj.prompt();
-            const choice = await promptObj.userChoice;
-            if (choice && choice.outcome === "accepted") {
-              state.deferredInstallPrompt = null;
-              window.__deferredInstallPrompt = null;
-              el.modalPwa.hidden = true;
-            }
-          } catch (_) {
-            updatePwaModalState();
-            el.modalPwa.hidden = false;
+      async function promptNativeInstall(promptObj) {
+        try {
+          await promptObj.prompt();
+          const choice = await promptObj.userChoice;
+          if (choice && choice.outcome === "accepted") {
+            state.deferredInstallPrompt = null;
+            window.__deferredInstallPrompt = null;
+            el.modalPwa.hidden = true;
+            if (el.btnInstallPwa) el.btnInstallPwa.hidden = true;
           }
-          return;
-        }
-
-        const ua = navigator.userAgent || "";
-        const isLineOrInApp = /Line\/|FBAN|FBAV|Instagram/i.test(ua);
-        const cleanUrl = `${location.origin}${location.pathname}`;
-
-        if (isLineOrInApp) {
-          try {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              await navigator.clipboard.writeText(cleanUrl);
-              showToast("คัดลอกลิงก์แล้ว กรุณาวางเปิดใน Chrome หรือ Safari เพื่อติดตั้ง");
-            }
-          } catch (_) {}
+        } catch (_) {
           updatePwaModalState();
           el.modalPwa.hidden = false;
+        }
+      }
+
+      async function handleHeaderInstallClick() {
+        const promptObj = state.deferredInstallPrompt || window.__deferredInstallPrompt;
+        if (promptObj) {
+          await promptNativeInstall(promptObj);
           return;
         }
-
-        if (navigator.share) {
-          try {
-            await navigator.share({
-              title: "Thai ALPR Vision",
-              text: "ติดตั้งแอปบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ",
-              url: cleanUrl
-            });
-            el.modalPwa.hidden = true;
-            return;
-          } catch (_) {}
-        }
-
         updatePwaModalState();
         el.modalPwa.hidden = false;
-        showToast("กดเมนู ⋮ มุมขวาบนของเบราว์เซอร์ แล้วเลือก \"ติดตั้งแอป\" หรือ \"เพิ่มลงในหน้าจอหลัก\"");
       }
 
       // =======================================================================
@@ -3090,7 +3071,7 @@
           window.__deferredInstallPrompt = null;
           el.modalPwa.hidden = true;
           if (el.btnInstallPwa) el.btnInstallPwa.hidden = true;
-          showToast("ติดตั้งแอป Thai ALPR Vision ลงเครื่องเรียบร้อยแล้ว");
+          showToast("ติดตั้งแอป Thai ALPR Vision ลงอุปกรณ์เรียบร้อยแล้ว");
         });
 
         document.addEventListener("visibilitychange", () => {
@@ -3333,8 +3314,15 @@
         el.btnAdminClose?.addEventListener("click", () => (el.modalAdmin.hidden = true));
         el.btnAdminCancel?.addEventListener("click", () => (el.modalAdmin.hidden = true));
 
-        el.btnInstallPwa?.addEventListener("click", triggerPwaInstallFlow);
-        el.btnPwaInstallNow?.addEventListener("click", triggerPwaInstallFlow);
+        el.btnInstallPwa?.addEventListener("click", handleHeaderInstallClick);
+        el.btnPwaInstallNow?.addEventListener("click", async () => {
+          const promptObj = state.deferredInstallPrompt || window.__deferredInstallPrompt;
+          if (promptObj) {
+            await promptNativeInstall(promptObj);
+          } else {
+            el.modalPwa.hidden = true;
+          }
+        });
         el.btnPwaClose?.addEventListener("click", () => (el.modalPwa.hidden = true));
         el.btnPwaCancel?.addEventListener("click", () => (el.modalPwa.hidden = true));
 
