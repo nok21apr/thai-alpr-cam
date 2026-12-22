@@ -345,6 +345,14 @@
     .motion-meter-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 4px; background: rgba(255, 255, 255, 0.08); z-index: 4; }
     .motion-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent-hover), var(--accent)); transition: width 0.15s ease; }
 
+    .focus-reticle {
+      position: absolute; z-index: 5; width: 58px; height: 58px; margin-left: -29px; margin-top: -29px;
+      border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
+      box-shadow: 0 0 14px rgba(45, 212, 191, 0.55);
+      opacity: 0; transform: scale(1.25); transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .focus-reticle.is-active { opacity: 1; transform: scale(1); }
+
     .shutter-flash {
       position: absolute; inset: 0; z-index: 7; background: #ffffff; opacity: 0; pointer-events: none;
       transition: opacity 0.24s ease-out;
@@ -565,6 +573,7 @@
         </div>
 
         <div class="motion-meter-bar"><div id="motion-meter-fill" class="motion-meter-fill"></div></div>
+        <div id="focus-reticle" class="focus-reticle" aria-hidden="true"></div>
 
         <div id="live-plate-box" class="live-plate-box" hidden>
           <span id="live-plate-tag" class="live-plate-tag tabular">🎯 ระยะพอดี</span>
@@ -580,7 +589,7 @@
         <div id="viewport-cover" class="viewport-cover">
           <h3 id="cover-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
           <p id="cover-desc" style="margin:0; font-size:0.86rem; color:var(--text-muted); max-width:340px;">
-            เปิดกล้องหรืออัปโหลดรูปเพื่อสแกนป้ายทะเบียนไทย (รองรับป้ายประมูล ป้ายเหลือง และมอเตอร์ไซค์ 3 บรรทัด)
+            เปิดกล้องหรืออัปโหลดรูปเพื่อสแกนป้ายทะเบียนไทย (รองรับป้ายประมูล ป้ายเหลือง รถบรรทุก และมอเตอร์ไซค์ 3 บรรทัด)
           </p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
             <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
@@ -639,7 +648,7 @@
       </div>
 
       <div class="filter-toolbar">
-        <input type="search" id="search-input" class="input-box" placeholder="ค้นหาเลขทะเบียน เช่น 1กข, 8899..." />
+        <input type="search" id="search-input" class="input-box" aria-label="ค้นหาเลขทะเบียน" placeholder="ค้นหาเลขทะเบียน เช่น 1กข, 8899..." />
         <div class="chip-group">
           <button type="button" class="filter-chip is-active" data-filter="all">ทั้งหมด</button>
           <button type="button" class="filter-chip" data-filter="synced">ส่งเข้า Sheets แล้ว</button>
@@ -651,7 +660,7 @@
     </section>
   </main>
 
-  <div id="settings-drawer" class="drawer-backdrop" aria-hidden="true">
+  <div id="settings-drawer" class="drawer-backdrop" role="dialog" aria-modal="true" aria-label="ตั้งค่าระบบ" aria-hidden="true">
     <div class="drawer-panel">
       <div class="section-head">
         <h2 class="section-title">ตั้งค่าระบบ</h2>
@@ -682,18 +691,20 @@
     </div>
   </div>
 
-  <div id="modal-edit" class="modal-overlay" hidden>
+  <div id="modal-edit" class="modal-overlay" role="dialog" aria-modal="true" aria-label="แก้ไขเลขทะเบียน" hidden>
     <div class="modal-box">
-      <div class="section-head"><h3>แก้ไขเลขทะเบียน</h3><button type="button" id="btn-edit-close" class="btn btn-sm">ปิด</button></div>
-      <input type="text" id="input-edit-plate" class="input-box" style="margin-bottom:12px;" />
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-        <button type="button" id="btn-edit-cancel" class="btn">ยกเลิก</button>
-        <button type="button" id="btn-edit-save" class="btn btn-primary">บันทึก</button>
-      </div>
+      <form id="form-edit-plate">
+        <div class="section-head"><h3>แก้ไขเลขทะเบียน</h3><button type="button" id="btn-edit-close" class="btn btn-sm">ปิด</button></div>
+        <input type="text" id="input-edit-plate" class="input-box" aria-label="เลขทะเบียนที่ต้องการแก้ไข" style="margin-bottom:12px;" required />
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <button type="button" id="btn-edit-cancel" class="btn">ยกเลิก</button>
+          <button type="submit" id="btn-edit-save" class="btn btn-primary">บันทึก</button>
+        </div>
+      </form>
     </div>
   </div>
 
-  <div id="modal-clear" class="modal-overlay" hidden>
+  <div id="modal-clear" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ยืนยันล้างข้อมูลทั้งหมด" hidden>
     <div class="modal-box">
       <h3>ยืนยันล้างข้อมูลทั้งหมด</h3>
       <p style="color:var(--text-secondary); font-size:0.9rem;">การลบจะส่งผลถึงฐานข้อมูล Google Sheet ทันที (เฉพาะผู้ดูแลระบบ Admin)</p>
@@ -702,11 +713,11 @@
     </div>
   </div>
 
-  <div id="modal-admin" class="modal-overlay" hidden>
+  <div id="modal-admin" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ยืนยันรหัสผ่าน Admin" hidden>
     <div class="modal-box">
       <form id="form-admin-auth">
         <div class="section-head"><h3>รหัสผ่าน ADMIN</h3><button type="button" id="btn-admin-close" class="btn btn-sm">ปิด</button></div>
-        <input type="password" id="input-admin-password" class="input-box" placeholder="กรอกรหัสผ่าน Admin Secret..." required />
+        <input type="password" id="input-admin-password" class="input-box" aria-label="รหัสผ่าน Admin Secret" placeholder="กรอกรหัสผ่าน Admin Secret..." required />
         <div id="admin-auth-hint" class="field-hint" style="margin:8px 0;">ตรวจสอบกับ ADMIN_PASSWORD ใน Google Apps Script</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
           <button type="button" id="btn-admin-cancel" class="btn">ยกเลิก</button>
@@ -716,7 +727,7 @@
     </div>
   </div>
 
-  <div id="modal-pwa" class="modal-overlay" hidden>
+  <div id="modal-pwa" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ติดตั้งแอปบนอุปกรณ์" hidden>
     <div class="modal-box">
       <div class="section-head"><h3>ติดตั้งแอปบนอุปกรณ์</h3><button type="button" id="btn-pwa-close" class="btn btn-sm">ปิด</button></div>
       <div id="pwa-status-note" class="pwa-status-box">พร้อมติดตั้งลงบนอุปกรณ์เพื่อใช้งานแบบเต็มจอ</div>
@@ -807,11 +818,13 @@
         isScanning: false,
         isProcessing: false,
         isSyncingSheet: false,
+        pausePollUntil: 0,
         jobSeq: 0,
         plateLockStreak: 0,
         resumePreviewTimer: null,
         stopwatchTimer: null,
         ocrInitPromise: null,
+        yoloInitPromise: null,
 
         yoloSession: null,
         yoloReady: false,
@@ -833,6 +846,7 @@
         pendingAdminAction: null,
 
         hasOrientationSensor: false,
+        orientationListenerAttached: false,
         currentTiltDeg: 0,
         signedTiltDeg: 0,
         isPhoneLowered: false,
@@ -844,6 +858,8 @@
         prevMotionData: null,
         candidateVotes: [],
         recentPlates: new Map(),
+        lastManualSaveSig: "",
+        lastManualSaveTs: 0,
         logs: [],
         activeFilter: "all",
         editingId: null,
@@ -870,7 +886,7 @@
         video: document.getElementById("camera-video"), previewImg: document.getElementById("preview-image"),
         roiOverlay: document.getElementById("roi-overlay"), roiFrame: document.getElementById("roi-frame"),
         levelHorizonLine: document.getElementById("level-horizon-line"), roiCaption: document.getElementById("roi-caption"),
-        motionMeterFill: document.getElementById("motion-meter-fill"),
+        motionMeterFill: document.getElementById("motion-meter-fill"), focusReticle: document.getElementById("focus-reticle"),
         livePlateBox: document.getElementById("live-plate-box"), livePlateTag: document.getElementById("live-plate-tag"),
         shutterFlash: document.getElementById("shutter-flash"),
         shutterBanner: document.getElementById("shutter-banner"), shutterBannerText: document.getElementById("shutter-banner-text"),
@@ -906,7 +922,7 @@
         cfgDoubleConfirm: document.getElementById("cfg-double-confirm"), cfgFullFrame: document.getElementById("cfg-full-frame"),
         cfgTiltGuard: document.getElementById("cfg-tilt-guard"), cfgRoi: document.getElementById("cfg-roi"), cfgSound: document.getElementById("cfg-sound"),
         btnSaveSettings: document.getElementById("btn-save-settings"), btnTestSheets: document.getElementById("btn-test-sheets"),
-        modalEdit: document.getElementById("modal-edit"), inputEditPlate: document.getElementById("input-edit-plate"),
+        modalEdit: document.getElementById("modal-edit"), formEditPlate: document.getElementById("form-edit-plate"), inputEditPlate: document.getElementById("input-edit-plate"),
         btnEditClose: document.getElementById("btn-edit-close"), btnEditCancel: document.getElementById("btn-edit-cancel"), btnEditSave: document.getElementById("btn-edit-save"),
         modalClear: document.getElementById("modal-clear"), btnClearCancel: document.getElementById("btn-clear-cancel"), btnClearConfirm: document.getElementById("btn-clear-confirm"),
         modalAdmin: document.getElementById("modal-admin"), formAdminAuth: document.getElementById("form-admin-auth"),
@@ -920,7 +936,7 @@
       };
 
       // =======================================================================
-      // 1. ระบบติดตั้งแอป PWA (ไม่เด้งหน้าต่าง Share)
+      // 1. ระบบติดตั้งแอป PWA
       // =======================================================================
       function updatePwaModalState() {
         if (el.pwaIconPreview && window.__alprIcon192) {
@@ -1422,7 +1438,7 @@
         };
       }
 
-      function updateLivePlateBoxOverlay(det, srcW = 0, srcH = 0) {
+      function updateLivePlateBoxOverlay(det, srcW = 0, srcH = 0, isContainFit = false) {
         if (!det) {
           el.livePlateBox.hidden = true;
           return;
@@ -1439,16 +1455,30 @@
           const boxRatio = boxW / boxH;
           const srcRatio = srcW / srcH;
           if (Math.abs(boxRatio - srcRatio) > 0.02) {
-            if (srcRatio > boxRatio) {
-              const dispW = boxH * srcRatio;
-              const offX = (dispW - boxW) / 2;
-              leftPct = ((det.xNorm * dispW - offX) / boxW) * 100;
-              widthPct = ((det.wNorm * dispW) / boxW) * 100;
+            if (isContainFit) {
+              if (srcRatio > boxRatio) {
+                const dispH = boxW / srcRatio;
+                const offY = (boxH - dispH) / 2;
+                topPct = ((det.yNorm * dispH + offY) / boxH) * 100;
+                heightPct = ((det.hNorm * dispH) / boxH) * 100;
+              } else {
+                const dispW = boxH * srcRatio;
+                const offX = (boxW - dispW) / 2;
+                leftPct = ((det.xNorm * dispW + offX) / boxW) * 100;
+                widthPct = ((det.wNorm * dispW) / boxW) * 100;
+              }
             } else {
-              const dispH = boxW / srcRatio;
-              const offY = (dispH - boxH) / 2;
-              topPct = ((det.yNorm * dispH - offY) / boxH) * 100;
-              heightPct = ((det.hNorm * dispH) / boxH) * 100;
+              if (srcRatio > boxRatio) {
+                const dispW = boxH * srcRatio;
+                const offX = (dispW - boxW) / 2;
+                leftPct = ((det.xNorm * dispW - offX) / boxW) * 100;
+                widthPct = ((det.wNorm * dispW) / boxW) * 100;
+              } else {
+                const dispH = boxW / srcRatio;
+                const offY = (dispH - boxH) / 2;
+                topPct = ((det.yNorm * dispH - offY) / boxH) * 100;
+                heightPct = ((det.hNorm * dispH) / boxH) * 100;
+              }
             }
           }
         }
@@ -1525,6 +1555,7 @@
         return { x: x0, y: bestY0, w: cw, h: ch, isLemonYellowPlate };
       }
 
+      // ปรับปรุงสำหรับป้ายประมูลพื้นหลังกราฟิก (ชมพู/ส้ม/ม่วง/ฟ้า): ลดทอนสีสันพื้นหลังเพื่อให้เหลือเฉพาะหมึกสีดำคมชัด
       function applyLocalContrastAndSharpen(wctx, w, h) {
         const imgData = wctx.getImageData(0, 0, w, h);
         const px = imgData.data;
@@ -1535,7 +1566,13 @@
         for (let p = 0, i = 0; p < total; p++, i += 4) {
           const r = px[i], g = px[i + 1], b = px[i + 2];
           if (isLemonYellowCommercialPixel(r, g, b)) lemonYellowCount++;
-          gray[p] = (r * 115 + g * 125 + b * 16) >> 8;
+          const lum = (r * 115 + g * 125 + b * 16) >> 8;
+          const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+          const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+          const sat = maxC - minC;
+          // ลายกราฟิกป้ายประมูลมีความอิ่มตัวสีสูง ส่วนตัวอักษรนูนสีดำมีความอิ่มตัวสีต่ำ
+          const satPenalty = sat > 38 ? Math.round((sat - 38) * 0.42) : 0;
+          gray[p] = Math.min(255, lum + satPenalty);
         }
 
         const gridX = 4, gridY = 4;
@@ -1658,22 +1695,21 @@
         return out;
       }
 
-      function morphOpenMask(mask, w, h) {
-        const er = new Uint8Array(w * h);
-        const op = new Uint8Array(w * h);
+      // ลบเฉพาะจุดรบกวนเดี่ยว โดยไม่กร่อนเส้นบางของอักษรไทย (เช่น หางในของ ษ และหัว ฆ)
+      function denoiseIsolatedPixels(mask, w, h) {
+        const out = new Uint8Array(mask);
         for (let y = 1; y < h - 1; y++) {
           for (let x = 1; x < w - 1; x++) {
             const p = y * w + x;
-            if (mask[p] && mask[p - 1] && mask[p + 1] && mask[p - w] && mask[p + w]) er[p] = 1;
+            if (!mask[p]) continue;
+            const nCount =
+              mask[p - w - 1] + mask[p - w] + mask[p - w + 1] +
+              mask[p - 1] + mask[p + 1] +
+              mask[p + w - 1] + mask[p + w] + mask[p + w + 1];
+            if (nCount <= 1) out[p] = 0;
           }
         }
-        for (let y = 1; y < h - 1; y++) {
-          for (let x = 1; x < w - 1; x++) {
-            const p = y * w + x;
-            if (er[p] || er[p - 1] || er[p + 1] || er[p - w] || er[p + w]) op[p] = 1;
-          }
-        }
-        return op;
+        return out;
       }
 
       function mergeBrokenHorizontalGlyphHalves(blobs, refH) {
@@ -1783,7 +1819,8 @@
 
         const sortedHeights = rawBlobs.map((b) => b.bh).sort((a, b) => b - a);
         const refH = sortedHeights[Math.min(1, sortedHeights.length - 1)];
-        let majorBlobs = rawBlobs.filter((b) => b.bh >= refH * 0.56 && b.bh <= refH * 1.42);
+        // คัดเฉพาะตัวอักษรหลักของป้าย (ความสูง >= 64% ของอักษรสูงสุด) เพื่อตัดตัวอักษรเล็กบนกรอบป้ายและชื่อจังหวัด
+        let majorBlobs = rawBlobs.filter((b) => b.bh >= refH * 0.64 && b.bh <= refH * 1.42);
         majorBlobs = mergeBrokenHorizontalGlyphHalves(majorBlobs, refH);
         if (!majorBlobs.length) return { mode: "none", rows: [], hasCenterDash: false };
 
@@ -1806,8 +1843,18 @@
           let topRow = [];
           let botRow = [];
           if (bands.length >= 3) {
-            topRow = bands[0].sort((a, b) => a.minX - b.minX);
-            botRow = bands[bands.length - 1].sort((a, b) => a.minX - b.minX);
+            // เลือก 2 แถวที่มีความสูงตัวอักษรเฉลี่ยใหญ่ที่สุด (ตัดแถวโฆษณากรอบป้ายหรือชื่อจังหวัดออก)
+            const rankedBands = bands
+              .map((bList, idx) => ({
+                idx,
+                bList,
+                avgH: bList.reduce((s, b) => s + b.bh, 0) / bList.length
+              }))
+              .sort((a, b) => b.avgH - a.avgH)
+              .slice(0, 2)
+              .sort((a, b) => a.idx - b.idx);
+            topRow = rankedBands[0].bList.sort((a, b) => a.minX - b.minX);
+            botRow = rankedBands[1].bList.sort((a, b) => a.minX - b.minX);
           } else {
             const midY = (minCy + maxCy) / 2;
             topRow = majorBlobs.filter((b) => b.cy < midY).sort((a, b) => a.minX - b.minX);
@@ -1820,8 +1867,14 @@
             botRow = botRow.filter((b) => Math.abs(b.cy - medBotCy) <= refH * 0.28);
           }
 
-          if (topRow.length >= 2 && botRow.length >= 1) {
+          const topAvgH = topRow.length ? topRow.reduce((s, b) => s + b.bh, 0) / topRow.length : 0;
+          const botAvgH = botRow.length ? botRow.reduce((s, b) => s + b.bh, 0) / botRow.length : 0;
+
+          if (topRow.length >= 2 && botRow.length >= 1 && botAvgH >= topAvgH * 0.68) {
             return { mode: "two_row", rows: [topRow, botRow], hasCenterDash: false };
+          }
+          if (topRow.length >= 3) {
+            return { mode: "single_row", rows: [topRow], hasCenterDash: false };
           }
         }
 
@@ -1831,24 +1884,6 @@
         );
 
         return { mode: "single_row", rows: [singleRow], hasCenterDash };
-      }
-
-      function splitPrefixAndNumberGlyphs(row) {
-        if (!row || row.length < 3) return null;
-        let maxGap = -1;
-        let splitIdx = -1;
-        for (let i = 2; i <= Math.min(3, row.length - 1); i++) {
-          const gap = row[i].minX - row[i - 1].maxX;
-          if (gap > maxGap) {
-            maxGap = gap;
-            splitIdx = i;
-          }
-        }
-        if (splitIdx === -1) return null;
-        return {
-          prefixGlyphs: row.slice(0, splitIdx),
-          numberGlyphs: row.slice(splitIdx)
-        };
       }
 
       function sampleGlyph24x32(glyph, mask, maskW) {
@@ -1889,6 +1924,46 @@
         const topLeftMidOpen = gridInkDensity(grid, 0, 0, 14, 4);
         const lowerLoop = gridInkDensity(grid, 3, 18, 20, 30);
         return topRightTail > 0.14 && topLeftMidOpen < 0.06 && lowerLoop > 0.34;
+      }
+
+      function isLikelyLeadingDigitGlyph(glyph, mask, maskW) {
+        const aspect = glyph.bw / glyph.bh;
+        const grid = sampleGlyph24x32(glyph, mask, maskW);
+        if (isDigitOne24x32(grid, aspect)) return true;
+        if (aspect > 0.66) return false;
+        const topLeftOpen = gridInkDensity(grid, 0, 0, 6, 5);
+        const topRightOpen = gridInkDensity(grid, 17, 0, 23, 5);
+        const centerHole = gridInkDensity(grid, 8, 10, 15, 21);
+        return (topLeftOpen < 0.22 || topRightOpen < 0.22) && centerHole < 0.35;
+      }
+
+      function splitPrefixAndNumberGlyphs(row, mask, maskW) {
+        if (!row || row.length < 3) return null;
+        if (row.length === 3) {
+          return { prefixGlyphs: row.slice(0, 2), numberGlyphs: row.slice(2) };
+        }
+
+        // ตรวจว่าหลักแรกเป็นตัวเลขนำหน้า (เช่น 1กข 2662) หรือพยัญชนะ ส (เช่น สยท 222) หรือไม่
+        const g0Grid = sampleGlyph24x32(row[0], mask, maskW);
+        const canBe3CharPrefix = row.length >= 4 && (
+          isLikelyLeadingDigitGlyph(row[0], mask, maskW) ||
+          isSoSua24x32(g0Grid)
+        );
+
+        if (!canBe3CharPrefix) {
+          return {
+            prefixGlyphs: row.slice(0, 2),
+            numberGlyphs: row.slice(2)
+          };
+        }
+
+        const gap2 = row[2].minX - row[1].maxX;
+        const gap3 = row[3].minX - row[2].maxX;
+        const splitIdx = gap3 >= gap2 * 0.85 ? 3 : 2;
+        return {
+          prefixGlyphs: row.slice(0, splitIdx),
+          numberGlyphs: row.slice(splitIdx)
+        };
       }
 
       function classifyDigitFrom24x32(grid, aspect) {
@@ -2064,6 +2139,7 @@
         };
       }
 
+      // แก้ไขการจำแนกพยัญชนะป้ายประมูล: แยก ฆ กับ ษ ชัดเจน และไม่บังคับแปลง ษ เป็น บ
       function disambiguateThaiPlateConsonants(rawThai, glyphs, mask, maskW) {
         if (!rawThai || !glyphs || glyphs.length !== rawThai.length) return rawThai;
         const sortedH = glyphs.map((g) => g.bh).sort((a, b) => a - b);
@@ -2081,25 +2157,36 @@
             continue;
           }
 
-          const upperRoofBridge = gridInkDensity(grid, 6, 2, 17, 10);
-          const leftWaistWall = gridInkDensity(grid, 0, 10, 4, 17);
-          const lowerCenterBridge = gridInkDensity(grid, 7, 17, 16, 26);
-          const looksLikeKhoRakhang = upperRoofBridge >= 0.20 && leftWaistWall < 0.34 && lowerCenterBridge >= 0.30 && (g.bw / g.bh) > 0.56;
+          // ลักษณะเด่นของ ฆ (ฆอระฆัง): มีหยักหัวบนซ้าย + ฐานล่างมี 2 ห่วงซ้าย-ขวา
+          const topLeftNotch = gridInkDensity(grid, 0, 0, 7, 5);
+          const upperRoofBridge = gridInkDensity(grid, 7, 2, 18, 10);
+          const botLeftLoop = gridInkDensity(grid, 1, 19, 10, 31);
+          const botRightLoop = gridInkDensity(grid, 13, 19, 22, 31);
+          const looksLikeKhoRakhang =
+            topLeftNotch < 0.24 &&
+            upperRoofBridge >= 0.22 &&
+            botLeftLoop >= 0.30 &&
+            botRightLoop >= 0.30 &&
+            (g.bw / g.bh) > 0.56;
 
+          // ลักษณะเด่นของ ษ (ษอฤๅษี): ด้านบนเปิดเป็นรูปตัว U, เส้นตั้งซ้ายตรง, ฐานล่างเรียบ, มีขีดหางด้านในขวา
           const topUChannelOpen = gridInkDensity(grid, 7, 0, 16, 9);
           const straightLeftWall = gridInkDensity(grid, 1, 4, 6, 26);
-          const innerRightSlash = gridInkDensity(grid, 11, 11, 19, 20);
-          const looksLikeSoRuesi = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash >= 0.22;
-          const looksLikeBoBaimai = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash < 0.20;
+          const flatBottomBar = gridInkDensity(grid, 4, 26, 19, 31);
+          const innerRightSlash = gridInkDensity(grid, 11, 10, 19, 21);
 
-          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ")) {
+          const looksLikeSoRuesi =
+            topUChannelOpen < 0.14 &&
+            straightLeftWall > 0.44 &&
+            flatBottomBar > 0.40 &&
+            innerRightSlash >= 0.18;
+
+          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ" || ch === "ช")) {
             chars[i] = "ฆ";
           } else if (looksLikeSoRuesi && (ch === "บ" || ch === "ง" || ch === "ษ" || ch === "พ")) {
             chars[i] = "ษ";
-          } else if (looksLikeBoBaimai && (ch === "ษ" || ch === "ฝ" || ch === "ป" || ch === "บ")) {
-            chars[i] = "บ";
           } else if (!isTallAscender && (ch === "ฝ" || ch === "ฟ" || ch === "ป" || ch === "ฬ")) {
-            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.22 ? "ษ" : "บ");
+            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.18 ? "ษ" : "บ");
           } else if (ch === "จ" || ch === "ร") {
             const topLeft = gridInkDensity(grid, 0, 0, 7, 7);
             if (topLeft > 0.38) chars[i] = "ธ";
@@ -2207,12 +2294,15 @@
         const hasYoloBox = activeDet && activeDet.detector === "yolo";
 
         if (hasYoloBox) {
+          if (sourceEl === el.previewImg) {
+            updateLivePlateBoxOverlay(activeDet, sw, sh, true);
+          }
           const bx = activeDet.xNorm * sw;
           const by = activeDet.yNorm * sh;
           const bw = activeDet.wNorm * sw;
           const bh = activeDet.hNorm * sh;
-          const padX = bw * 0.10;
-          const padY = bh * 0.14;
+          const padX = bw * 0.08;
+          const padY = bh * 0.12;
           sx = Math.max(0, Math.floor(bx - padX));
           sy = Math.max(0, Math.floor(by - padY));
           sWidth = Math.min(sw - sx, Math.ceil(bw + padX * 2));
@@ -2258,7 +2348,7 @@
         const { mask: rawMask, isLemonYellowPlate: maskYellow } = applyLocalContrastAndSharpen(wctx, curW, curH);
         isLemonYellow = isLemonYellow || maskYellow;
         const borderCleanedMask = cleanFrameBordersFromMask(rawMask, curW, curH);
-        const cleanMask = morphOpenMask(borderCleanedMask, curW, curH);
+        const cleanMask = denoiseIsolatedPixels(borderCleanedMask, curW, curH);
 
         const extracted = extractStructuredPlateGlyphs(cleanMask, curW, curH);
         if (myJobId !== state.jobSeq) return { plate: "", conf: 0, stale: true };
@@ -2291,7 +2381,14 @@
           el.bwGlyphInfo.hidden = false;
           el.bwGlyphInfo.textContent = `${hasYoloBox ? "YOLO+" : ""}ขาวดำ: ${mainGlyphs.length} หลัก (1 แถว)`;
 
-          if ((isLemonYellow || extracted.hasCenterDash) && mainGlyphs.length === 6) {
+          // รองรับทะเบียนรถบรรทุก 6 หลักทั้งป้ายเหลืองและป้ายขาว (เช่น 32-0394, 70-1234) แม้ขีดกลางจะเลือนหาย
+          const is6DigitTruckPattern = mainGlyphs.length === 6 && (
+            isLemonYellow ||
+            extracted.hasCenterDash ||
+            (isLikelyLeadingDigitGlyph(mainGlyphs[0], cleanMask, curW) && isLikelyLeadingDigitGlyph(mainGlyphs[1], cleanMask, curW))
+          );
+
+          if (is6DigitTruckPattern) {
             renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, mainGlyphs, 1.65, 16);
             drawCompositeThumb(el.partLeftCanvas);
 
@@ -2304,7 +2401,7 @@
             }
           }
 
-          const split = splitPrefixAndNumberGlyphs(mainGlyphs);
+          const split = splitPrefixAndNumberGlyphs(mainGlyphs, cleanMask, curW);
           if (split) {
             renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, split.prefixGlyphs, 1.65, 16);
             renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, split.numberGlyphs, 1.65, 16);
@@ -2371,7 +2468,7 @@
           el.motionMeterFill.style.width = `${Math.min(100, Math.round(motionPct * 8))}%`;
 
           const det = await detectPlateUnified(sourceEl, sw, sh);
-          updateLivePlateBoxOverlay(det, sw, sh);
+          updateLivePlateBoxOverlay(det, sw, sh, false);
 
           if (!det) {
             state.plateLockStreak = 0;
@@ -2407,6 +2504,9 @@
         startShutterStopwatch(t0, state.ocrReady ? "📸 กดชัตเตอร์แล้ว • กำลังอ่าน" : "⏳ รอโหลดโมเดล OCR");
 
         try {
+          if (!state.yoloReady && state.yoloInitPromise) {
+            await withTimeout(state.yoloInitPromise, 2500, false);
+          }
           if (!state.ocrReady && state.ocrInitPromise) {
             await state.ocrInitPromise;
           }
@@ -2493,7 +2593,7 @@
       }
 
       // =======================================================================
-      // 5. Google Sheets LIVE Two-Way Sync & Admin Secret Verification
+      // 5. Google Sheets LIVE Two-Way Sync & Anti-Duplicate Protection
       // =======================================================================
       async function postToAppsScript(payload) {
         if (!state.webhookUrl) return { status: "no_url" };
@@ -2511,10 +2611,12 @@
       }
 
       async function syncRecordToSheet(rec) {
-        if (!state.webhookUrl) return;
+        if (!state.webhookUrl || rec._syncing || rec.syncStatus === "synced") return;
+        rec._syncing = true;
         try {
           const resp = await postToAppsScript({
             action: "append",
+            clientId: rec.id,
             timestamp: rec.timestamp,
             plate: rec.plate,
             confidence: `${Number(rec.confidence).toFixed(1)}%`,
@@ -2523,6 +2625,8 @@
           rec.syncStatus = resp?.status === "success" ? "synced" : "error";
         } catch (_) {
           rec.syncStatus = "error";
+        } finally {
+          rec._syncing = false;
         }
         saveLogs();
         renderAll();
@@ -2530,7 +2634,7 @@
 
       async function retryPendingSheetRecords() {
         if (!state.webhookUrl || state.isSyncingSheet || document.hidden) return;
-        const pendingItems = state.logs.filter((r) => r.syncStatus === "pending" || r.syncStatus === "error");
+        const pendingItems = state.logs.filter((r) => !r._syncing && (r.syncStatus === "pending" || r.syncStatus === "error"));
         for (const item of pendingItems.slice(0, 5)) {
           await syncRecordToSheet(item);
         }
@@ -2538,7 +2642,7 @@
 
       async function pullLiveRecordsFromSheet(silent = true) {
         if (!state.webhookUrl || state.isSyncingSheet) return;
-        if (silent && document.hidden) return;
+        if (silent && (document.hidden || Date.now() < state.pausePollUntil)) return;
         state.isSyncingSheet = true;
         try {
           const res = await fetch(`${state.webhookUrl}?t=${Date.now()}`);
@@ -2554,9 +2658,17 @@
               syncStatus: "synced"
             }));
 
-            const unsyncedLocal = state.logs.filter((l) => l.syncStatus !== "synced");
+            const remoteSignatures = new Set(remoteRows.map((r) => `${r.timestamp}|${r.plate}`));
+            const unsyncedLocal = state.logs.filter((l) => {
+              if (l.syncStatus === "synced") return false;
+              const sig = `${l.timestamp}|${l.plate}`;
+              return !remoteSignatures.has(sig);
+            });
+
             for (const loc of unsyncedLocal) {
-              syncRecordToSheet(loc);
+              if (!loc._syncing) {
+                syncRecordToSheet(loc);
+              }
             }
             state.logs = [...unsyncedLocal, ...remoteRows];
             saveLogs();
@@ -2619,6 +2731,7 @@
       }
 
       async function executeDeleteRow(rec, adminPwd) {
+        state.pausePollUntil = Date.now() + 4500;
         state.logs = state.logs.filter((r) => r.id !== rec.id);
         saveLogs();
         renderAll();
@@ -2638,12 +2751,14 @@
           });
           if (resp?.status === "success") {
             showToast(`ลบ ${rec.plate} ออกจาก Google Sheet แล้ว`);
+            state.pausePollUntil = 0;
             pullLiveRecordsFromSheet(true);
           } else if (resp?.code === "UNAUTHORIZED") {
             state.adminPassword = "";
             try { sessionStorage.removeItem(KEYS.ADMIN_SESSION); } catch (_) {}
             updateAdminUI();
             showToast("รหัสผ่าน Admin ไม่ถูกต้อง");
+            state.pausePollUntil = 0;
             pullLiveRecordsFromSheet(true);
           }
         } catch (_) {
@@ -2652,6 +2767,7 @@
       }
 
       async function executeClearAll(adminPwd) {
+        state.pausePollUntil = Date.now() + 5000;
         state.logs = [];
         saveLogs();
         renderAll();
@@ -2671,6 +2787,7 @@
             try { sessionStorage.removeItem(KEYS.ADMIN_SESSION); } catch (_) {}
             updateAdminUI();
             showToast("รหัสผ่าน Admin ไม่ถูกต้อง");
+            state.pausePollUntil = 0;
             pullLiveRecordsFromSheet(true);
           } else {
             showToast(resp?.message || "ล้างข้อมูลใน Google Sheet ไม่สำเร็จ");
@@ -2682,7 +2799,8 @@
 
       function saveLogs() {
         try {
-          localStorage.setItem(KEYS.LOGS, JSON.stringify(state.logs.slice(0, 300)));
+          const cleanCopy = state.logs.slice(0, 300).map(({ _syncing, ...rest }) => rest);
+          localStorage.setItem(KEYS.LOGS, JSON.stringify(cleanCopy));
         } catch (_) {}
       }
 
@@ -2815,6 +2933,15 @@
         const plate = cleanPlate(rawPlate);
         if (!plate) return;
         const nowMs = Date.now();
+
+        // ป้องกันการกดปุ่มซ้ำติดกันภายใน 1.5 วินาทีแม้ในโหมด Manual/Simulator
+        const sig = `${plate}|${sourceLabel}`;
+        if (sig === state.lastManualSaveSig && (nowMs - state.lastManualSaveTs) < 1500) {
+          return;
+        }
+        state.lastManualSaveSig = sig;
+        state.lastManualSaveTs = nowMs;
+
         if (!bypassCooldown) {
           const lastMs = state.recentPlates.get(plate) || 0;
           if (nowMs - lastMs < state.cooldownSec * 1000) return;
@@ -2901,7 +3028,7 @@
       }
 
       // =======================================================================
-      // 6. Camera, Wake Lock, Orientation Level Gauge, Torch & Zoom
+      // 6. Camera, Wake Lock, Orientation Level Gauge, Tap-to-Focus & Zoom
       // =======================================================================
       async function enableWakeLock() {
         if (!("wakeLock" in navigator)) return;
@@ -2910,7 +3037,9 @@
         } catch (_) {}
       }
 
-      function setupTiltSensor() {
+      function attachOrientationListener() {
+        if (state.orientationListenerAttached) return;
+        state.orientationListenerAttached = true;
         window.addEventListener("deviceorientation", (ev) => {
           if (typeof ev.gamma !== "number" || typeof ev.beta !== "number") return;
           state.hasOrientationSensor = true;
@@ -2927,16 +3056,38 @@
         });
       }
 
+      async function setupTiltSensor(fromUserGesture = false) {
+        if (
+          fromUserGesture &&
+          typeof DeviceOrientationEvent !== "undefined" &&
+          typeof DeviceOrientationEvent.requestPermission === "function"
+        ) {
+          try {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res === "granted") attachOrientationListener();
+          } catch (_) {}
+        } else {
+          attachOrientationListener();
+        }
+      }
+
       async function startCamera() {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showToast("เบราว์เซอร์นี้ไม่รองรับการเปิดกล้องสด กรุณาเปิดใน Chrome/Safari หรือใช้อัปโหลดรูป");
           return;
         }
+        setupTiltSensor(true);
+        el.livePlateBox.hidden = true;
         el.previewImg.style.display = "none";
         el.video.style.display = "block";
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+            video: {
+              facingMode: { ideal: "environment" },
+              width: { ideal: 1280 },
+              height: { ideal: 960 },
+              focusMode: { ideal: "continuous" }
+            },
             audio: false
           });
           state.stream = stream;
@@ -2945,6 +3096,9 @@
 
           const track = stream.getVideoTracks()[0];
           const caps = track?.getCapabilities ? track.getCapabilities() : {};
+          if (caps.focusMode && caps.focusMode.includes("continuous")) {
+            try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (_) {}
+          }
           el.btnTorch.hidden = !caps.torch;
           if (caps.zoom) {
             state.hardwareZoomSupported = true;
@@ -2968,7 +3122,7 @@
             }
           }, Math.round(state.intervalSec * 1000));
         } catch (_) {
-          showToast("หน้าต่าง Preview บล็อกกล้อง — กรุณากดเปิดใน Chrome/Safari หรือใช้ปุ่ม 'อัปโหลดรูป' / 'จำลองรถผ่าน'");
+          showToast("ไม่สามารถเปิดกล้องได้ — กรุณาอนุญาตสิทธิ์กล้อง หรือใช้ปุ่ม 'อัปโหลดรูป' / 'จำลองรถผ่าน'");
         }
       }
 
@@ -3032,6 +3186,7 @@
           ctx.fillText("กรุงเทพมหานคร", 320, py + 162);
         }
 
+        el.livePlateBox.hidden = true;
         el.video.style.display = "none";
         el.previewImg.src = sc.toDataURL("image/png");
         el.previewImg.style.display = "block";
@@ -3083,6 +3238,24 @@
 
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") closeAllOverlays();
+        });
+
+        // แตะหน้าจอกล้องเพื่อกระตุ้นระบบโฟกัสอัตโนมัติ (Tap-to-Focus)
+        el.viewportBox?.addEventListener("click", async (e) => {
+          if (!state.isScanning || e.target.closest("button")) return;
+          const rect = el.viewportBox.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          el.focusReticle.style.left = `${x}px`;
+          el.focusReticle.style.top = `${y}px`;
+          el.focusReticle.classList.add("is-active");
+          setTimeout(() => el.focusReticle.classList.remove("is-active"), 650);
+
+          const track = state.stream?.getVideoTracks?.()[0];
+          const caps = track?.getCapabilities ? track.getCapabilities() : {};
+          if (track && caps.focusMode && caps.focusMode.includes("continuous")) {
+            try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (_) {}
+          }
         });
 
         el.btnOpenSettings?.addEventListener("click", () => {
@@ -3181,6 +3354,7 @@
           stopCamera();
           state.jobSeq++;
           state.isProcessing = false;
+          el.livePlateBox.hidden = true;
           const url = URL.createObjectURL(f);
           el.previewImg.onload = () => {
             el.video.style.display = "none";
@@ -3227,6 +3401,7 @@
             showToast("โหมดออฟไลน์ในเครื่อง (ยังไม่ได้ใส่ URL Google Sheet)");
             return;
           }
+          state.pausePollUntil = 0;
           pullLiveRecordsFromSheet(false);
         });
 
@@ -3262,18 +3437,21 @@
             state.editingId = id;
             el.inputEditPlate.value = rec.plate;
             el.modalEdit.hidden = false;
+            setTimeout(() => el.inputEditPlate.focus(), 50);
           }
         });
 
         el.btnEditClose?.addEventListener("click", () => (el.modalEdit.hidden = true));
         el.btnEditCancel?.addEventListener("click", () => (el.modalEdit.hidden = true));
-        el.btnEditSave?.addEventListener("click", async () => {
+        el.formEditPlate?.addEventListener("submit", async (e) => {
+          e.preventDefault();
           const rec = state.logs.find((r) => String(r.id) === String(state.editingId));
           if (rec) {
             const oldPlate = rec.plate;
             const newPlate = cleanPlate(el.inputEditPlate.value) || el.inputEditPlate.value.trim();
             rec.plate = newPlate;
             rec.category = classifyThaiPlateType(newPlate);
+            state.pausePollUntil = Date.now() + 4500;
             saveLogs();
             renderAll();
             showToast(`แก้ไขเป็น ${newPlate} แล้ว`);
@@ -3347,11 +3525,11 @@
       }
 
       function bootstrapApp() {
-        setupTiltSensor();
+        setupTiltSensor(false);
         loadState();
         bindEvents();
         renderAll();
-        initYoloModel();
+        state.yoloInitPromise = initYoloModel();
         state.ocrInitPromise = initOcr();
 
         if (state.webhookUrl) {
