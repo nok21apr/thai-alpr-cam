@@ -7,17 +7,18 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Thai ALPR" />
-  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX และ OCR เชื่อมต่อฐานข้อมูล Google Sheets แบบเรียลไทม์" />
+  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX และ Multi-Zone OCR เชื่อมต่อ Google Sheets แบบเรียลไทม์" />
   <title>Thai ALPR Vision — ระบบอ่านป้ายทะเบียนอัตโนมัติ</title>
 
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f1417'/%3E%3Crect x='6' y='18' width='52' height='28' rx='6' fill='%23161d22' stroke='%232dd4bf' stroke-width='3'/%3E%3Ctext x='32' y='37' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='15' fill='%23f8fafc'%3E%E0%B8%97%E0%B8%9A%3C/text%3E%3C/svg%3E" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%230f1417'/%3E%3Crect x='20' y='52' width='140' height='76' rx='16' fill='%23161d22' stroke='%232dd4bf' stroke-width='7'/%3E%3Ctext x='90' y='103' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='42' fill='%23f8fafc'%3EALPR%3C/text%3E%3C/svg%3E" />
+  <link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230f172a'/%3E%3Cstop offset='100%25' stop-color='%23115e59'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='30' fill='url(%23g)'/%3E%3Cpath d='M22 42V28a6 6 0 0 1 6-6h14M106 42V28a6 6 0 0 0-6-6H86M22 86v14a6 6 0 0 0 6 6h14M106 86v14a6 6 0 0 1-6 6H86' fill='none' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Crect x='26' y='44' width='76' height='40' rx='8' fill='%23f8fafc' stroke='%230f172a' stroke-width='3'/%3E%3Ctext x='64' y='71' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='21' fill='%230f172a'%3EALPR%3C/text%3E%3Cline x1='18' y1='64' x2='110' y2='64' stroke='%2338bdf8' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="" />
 
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" crossorigin="anonymous"></script>
 
   <style>
     :root {
+      /* Tier 1: Primitive Tokens */
       --raw-slate-950: #0b0f12;
       --raw-slate-900: #0f1417;
       --raw-slate-850: #161d22;
@@ -27,10 +28,12 @@
       --raw-slate-100: #f4f6f8;
       --raw-teal-400: #2dd4bf;
       --raw-teal-500: #14b8a6;
+      --raw-sky-400: #38bdf8;
       --raw-amber-400: #fbbf24;
       --raw-rose-400: #fb7185;
       --raw-emerald-400: #34d399;
 
+      /* Tier 2: Semantic Tokens */
       --ui-bg: var(--raw-slate-900);
       --ui-surface: var(--raw-slate-850);
       --ui-surface-elevated: var(--raw-slate-800);
@@ -53,6 +56,7 @@
       --warning: var(--raw-amber-400);
       --danger: var(--raw-rose-400);
 
+      /* Tier 3: Component & Motion Tokens */
       --radius-sm: 8px;
       --radius-md: 12px;
       --radius-lg: 16px;
@@ -62,7 +66,6 @@
       --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    /* Enforce [hidden] over flex/grid containers */
     [hidden] {
       display: none !important;
     }
@@ -90,7 +93,9 @@
       min-height: 100vh;
       min-height: 100dvh;
       padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
     }
 
     :focus-visible {
@@ -98,7 +103,42 @@
       outline-offset: 2px;
     }
 
-    /* Header */
+    /* ========================================================================
+       ANIMATED BRAND ICON (GPU Transform & Opacity Only)
+       ======================================================================== */
+    @keyframes scanLaserSweep {
+      0%, 100% {
+        transform: translateY(-7px);
+        opacity: 0.45;
+      }
+      50% {
+        transform: translateY(7px);
+        opacity: 1;
+      }
+    }
+
+    @keyframes bracketBreath {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.85;
+      }
+      50% {
+        transform: scale(1.05);
+        opacity: 1;
+      }
+    }
+
+    @keyframes auraPulse {
+      0%, 100% {
+        opacity: 0.35;
+        transform: scale(0.95);
+      }
+      50% {
+        opacity: 0.75;
+        transform: scale(1.08);
+      }
+    }
+
     .app-header {
       position: sticky;
       top: 0;
@@ -111,42 +151,107 @@
     }
 
     .header-inner {
-      max-width: 980px;
+      max-width: 1120px;
       margin: 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      min-height: 40px;
+      min-height: 42px;
     }
 
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       min-width: 0;
     }
 
-    .brand-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: rgba(45, 212, 191, 0.14);
-      border: 1px solid rgba(45, 212, 191, 0.35);
+    .brand-icon-wrap {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+      border: 1px solid rgba(45, 212, 191, 0.48);
+      box-shadow: 0 4px 14px rgba(20, 184, 166, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.16);
       display: grid;
       place-items: center;
-      color: var(--ui-accent);
       flex-shrink: 0;
+      overflow: hidden;
+      transition: transform 0.2s var(--ease-spring);
+    }
+
+    .brand-icon-wrap:hover {
+      transform: scale(1.05);
+    }
+
+    .brand-icon-glow {
+      position: absolute;
+      inset: 4px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.45) 0%, transparent 72%);
+      animation: auraPulse 2.8s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .brand-icon-svg {
+      position: relative;
+      z-index: 2;
+      width: 32px;
+      height: 32px;
+      overflow: visible;
+    }
+
+    .icon-brackets {
+      transform-origin: center;
+      animation: bracketBreath 2.6s var(--ease-spring) infinite;
+    }
+
+    .icon-laser-beam {
+      animation: scanLaserSweep 2.1s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .brand-icon-glow,
+      .icon-brackets,
+      .icon-laser-beam {
+        animation: none !important;
+      }
+    }
+
+    .brand-text-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
     }
 
     .brand-title {
       font-size: 1rem;
-      font-weight: 700;
-      line-height: 1.3;
+      font-weight: 800;
+      line-height: 1.25;
       margin: 0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      background: linear-gradient(90deg, #f8fafc 0%, #99f6e4 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-subtitle {
+      font-size: 0.68rem;
+      color: var(--ui-text-muted);
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 420px) {
+      .brand-subtitle {
+        display: none;
+      }
     }
 
     .header-actions {
@@ -202,20 +307,24 @@
       transform: scale(0.96);
     }
 
-    /* Main Workspace */
+    /* ========================================================================
+       RESPONSIVE BENTO GRID (Portrait, Landscape Mobile, Tablet & Desktop)
+       ======================================================================== */
     .main-wrap {
-      max-width: 980px;
+      max-width: 1120px;
       margin: 0 auto;
       padding: 12px;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 14px;
     }
 
-    @media (min-width: 900px) {
+    /* Landscape on phones & tablets (width >= 560px) OR Desktop (>= 900px) */
+    @media (min-width: 560px) and (orientation: landscape), (min-width: 900px) {
       .main-wrap {
-        grid-template-columns: 1.15fr 0.85fr;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
         align-items: start;
-        padding: 16px;
+        padding: 14px 16px;
       }
     }
 
@@ -253,17 +362,17 @@
       padding: 4px;
       border-radius: var(--radius-md);
       border: 1px solid var(--ui-border);
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
 
     .mode-btn {
-      min-height: 46px;
+      min-height: 44px;
       border: none;
       border-radius: 9px;
       background: transparent;
       color: var(--ui-text-muted);
       font-family: inherit;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 600;
       line-height: 1.4;
       cursor: pointer;
@@ -285,13 +394,37 @@
       position: relative;
       width: 100%;
       aspect-ratio: 4 / 3;
-      max-height: 420px;
+      max-height: 390px;
       background: var(--raw-slate-950);
       border-radius: var(--radius-md);
       border: 1px solid var(--ui-border);
       overflow: hidden;
       display: grid;
       place-items: center;
+    }
+
+    /* Compact Landscape Adaptation so stage never traps vertical viewport */
+    @media (orientation: landscape) and (max-height: 540px) {
+      .app-header {
+        padding: 5px 12px;
+      }
+      .card {
+        padding: 10px 12px;
+      }
+      .mode-switch {
+        margin-bottom: 8px;
+      }
+      .mode-btn {
+        min-height: 38px;
+      }
+      .stage-box {
+        aspect-ratio: 16 / 10;
+        max-height: 46dvh;
+        min-height: 165px;
+      }
+      .log-list {
+        max-height: 62dvh;
+      }
     }
 
     .stage-box video,
@@ -313,23 +446,23 @@
       position: relative;
       z-index: 2;
       text-align: center;
-      padding: 16px;
+      padding: 14px;
       color: var(--ui-text-muted);
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       line-height: 1.55;
       max-width: 290px;
     }
 
     .scan-badge-float {
       position: absolute;
-      top: 10px;
-      left: 10px;
+      top: 8px;
+      left: 8px;
       z-index: 5;
       background: rgba(11, 15, 18, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.15);
       border-radius: var(--radius-pill);
       padding: 4px 10px;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 600;
       color: var(--ui-text-sub);
     }
@@ -339,7 +472,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
-      margin-top: 12px;
+      margin-top: 10px;
     }
 
     .controls-row.three-col {
@@ -347,12 +480,12 @@
     }
 
     .btn {
-      min-height: 48px;
-      padding: 10px 12px;
+      min-height: 46px;
+      padding: 9px 12px;
       border-radius: var(--radius-md);
       border: 1px solid var(--ui-border);
       font-family: inherit;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 700;
       line-height: 1.4;
       cursor: pointer;
@@ -397,7 +530,7 @@
 
     /* Detection Result & Preprocessing Strip */
     .result-panel {
-      margin-top: 12px;
+      margin-top: 10px;
       background: var(--input-bg);
       border: 1px solid var(--ui-border);
       border-radius: var(--radius-md);
@@ -434,7 +567,7 @@
     }
 
     .plate-number-text {
-      font-size: 1.5rem;
+      font-size: 1.45rem;
       font-weight: 800;
       line-height: 1.35;
       letter-spacing: 0.02em;
@@ -482,9 +615,9 @@
     }
 
     .crop-thumb {
-      height: 52px;
+      height: 50px;
       width: auto;
-      max-width: 145px;
+      max-width: 140px;
       border-radius: 6px;
       border: 1px solid var(--ui-border);
       background: #090d10;
@@ -520,14 +653,14 @@
 
     .text-input, .select-input {
       width: 100%;
-      min-height: 46px;
+      min-height: 44px;
       padding: 8px 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--input-border);
       background: var(--ui-surface);
       color: var(--input-text);
       font-family: inherit;
-      font-size: 0.98rem;
+      font-size: 0.96rem;
       font-weight: 600;
       line-height: 1.45;
     }
@@ -536,7 +669,7 @@
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--ui-text-muted);
       font-variant-numeric: tabular-nums;
     }
@@ -711,14 +844,29 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-group">
-        <div class="brand-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="6" width="20" height="12" rx="3"></rect>
-            <path d="M6 12h4"></path>
-            <path d="M14 12h4"></path>
+        <!-- Animated AI Optical ALPR Emblem -->
+        <div class="brand-icon-wrap" aria-hidden="true">
+          <div class="brand-icon-glow"></div>
+          <svg class="brand-icon-svg" viewBox="0 0 40 40" fill="none">
+            <g class="icon-brackets" stroke="#2dd4bf" stroke-width="2.4" stroke-linecap="round">
+              <path d="M5 12V7a2 2 0 0 1 2-2h5" />
+              <path d="M35 12V7a2 2 0 0 0-2-2h-5" />
+              <path d="M5 28v5a2 2 0 0 0 2 2h5" />
+              <path d="M35 28v5a2 2 0 0 1-2 2h-5" />
+            </g>
+            <rect x="8" y="13" width="24" height="14" rx="3" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5" />
+            <rect x="11.5" y="16.5" width="7" height="3" rx="1" fill="#0f172a" />
+            <rect x="20.5" y="16.5" width="8" height="3" rx="1" fill="#0f172a" />
+            <rect x="13" y="21.5" width="14" height="2" rx="1" fill="#0d9488" />
+            <g class="icon-laser-beam">
+              <line x1="6" y1="20" x2="34" y2="20" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
+            </g>
           </svg>
         </div>
-        <h1 class="brand-title">Thai ALPR Vision</h1>
+        <div class="brand-text-col">
+          <h1 class="brand-title">Thai ALPR Vision</h1>
+          <span class="brand-subtitle">AI License Plate &amp; Sheets Sync</span>
+        </div>
       </div>
 
       <div class="header-actions">
@@ -735,7 +883,7 @@
           </svg>
         </button>
 
-        <button type="button" class="icon-btn" id="btnOpenSettings" aria-label="ตั้งค่าการเชื่อมต่อและระบบ" title="ตั้งค่าระบบ">
+        <button type="button" class="icon-btn" id="btnOpenSettings" aria-label="ตั้งค่าจุดตรวจและโหมดบันทึก" title="ตั้งค่าระบบ">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -746,7 +894,7 @@
   </header>
 
   <main class="main-wrap">
-    <!-- Left / Top Section: Scanner & Verification -->
+    <!-- Bento Card 1: Scanner & Verification -->
     <section class="card" aria-labelledby="scannerHeading">
       <div class="card-header">
         <h2 class="card-title" id="scannerHeading">จุดสแกนป้ายทะเบียน</h2>
@@ -782,7 +930,7 @@
         </div>
       </div>
 
-      <!-- Camera Controls (Only shown in Camera tab) -->
+      <!-- Camera Controls -->
       <div class="controls-row three-col" id="cameraControls">
         <button type="button" class="btn btn-primary" id="btnToggleCamera">เปิดกล้องสแกน</button>
         <button type="button" class="btn btn-secondary" id="btnCaptureNow" disabled>จับภาพทันที</button>
@@ -793,7 +941,7 @@
         </button>
       </div>
 
-      <!-- Photo Upload Controls (Only shown in Photo tab) -->
+      <!-- Photo Upload Controls -->
       <div class="controls-row" id="photoControls" hidden>
         <input type="file" id="filePicker" accept="image/*" hidden />
         <button type="button" class="btn btn-primary" id="btnChoosePhoto">เลือกรูปถ่ายรถ</button>
@@ -859,7 +1007,7 @@
       </div>
     </section>
 
-    <!-- Right / Bottom Section: Live Log & Google Sheets Sync -->
+    <!-- Bento Card 2: Live Log & Google Sheets Sync -->
     <section class="card" aria-labelledby="logsHeading">
       <div class="card-header">
         <h2 class="card-title" id="logsHeading">ประวัติการตรวจจับ (<span id="logCount">0</span>)</h2>
@@ -895,15 +1043,10 @@
     </section>
   </main>
 
-  <!-- Settings Modal -->
+  <!-- Settings Modal (Operational Settings Only — Web App URL Locked in Code) -->
   <div class="modal-backdrop" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-card">
-      <h3 class="modal-title" id="settingsModalTitle">ตั้งค่าระบบและจุดเชื่อมต่อ</h3>
-
-      <div class="field-group">
-        <label class="field-label" for="gasUrlInput">Google Apps Script Web App URL</label>
-        <input type="url" id="gasUrlInput" class="text-input" placeholder="https://script.google.com/macros/s/.../exec" />
-      </div>
+      <h3 class="modal-title" id="settingsModalTitle">ตั้งค่าจุดตรวจและโหมดบันทึก</h3>
 
       <div class="field-group">
         <label class="field-label" for="checkpointInput">จุดตรวจ / ประตูทางเข้า (Checkpoint)</label>
@@ -977,9 +1120,9 @@
       'use strict';
 
       /* ========================================================================
-         1. CONFIGURATION, 77 THAI PROVINCES & CHARACTER MAPS
+         1. GOOGLE APPS SCRIPT WEB APP URL (กำหนดใน index.html เท่านั้น)
          ======================================================================== */
-      const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxKyYjjTu0K9kP-tIKwoYovNB5RSRy30dknG3YbpwkUBM3cb3astfTX8cf7qDwcFT-_/exec';
+      const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxKyYjjTu0K9kP-tIKwoYovNB5RSRy30dknG3YbpwkUBM3cb3astfTX8cf7qDwcFT-_/exec';
 
       const YOLO_MODEL_URLS = [
         './best.onnx',
@@ -988,9 +1131,9 @@
       ];
 
       const STORAGE_KEYS = {
-        SETTINGS: 'thai_alpr_settings_v5',
-        LOGS: 'thai_alpr_logs_v5',
-        QUEUE: 'thai_alpr_sync_queue_v5'
+        SETTINGS: 'thai_alpr_settings_v6',
+        LOGS: 'thai_alpr_logs_v6',
+        QUEUE: 'thai_alpr_sync_queue_v6'
       };
 
       const THAI_PROVINCES = [
@@ -1046,6 +1189,7 @@
         isAnalyzing: false,
         activeObjectUrl: null,
         lastDetection: null,
+        lastRenderGeometry: null,
         recentAutoSaved: new Map(),
         editingRecordId: null,
         deferredInstallPrompt: null,
@@ -1096,7 +1240,6 @@
         searchLogInput: document.getElementById('searchLogInput'),
         logListContainer: document.getElementById('logListContainer'),
         settingsModal: document.getElementById('settingsModal'),
-        gasUrlInput: document.getElementById('gasUrlInput'),
         checkpointInput: document.getElementById('checkpointInput'),
         autoSaveSelect: document.getElementById('autoSaveSelect'),
         btnCloseSettings: document.getElementById('btnCloseSettings'),
@@ -1114,7 +1257,7 @@
       };
 
       /* ========================================================================
-         3. STORAGE & HELPERS
+         3. STORAGE, ORIENTATION & HELPERS
          ======================================================================== */
       function loadJson(key, fallback) {
         try {
@@ -1134,7 +1277,6 @@
       function loadSettings() {
         const saved = loadJson(STORAGE_KEYS.SETTINGS, {});
         return {
-          gasUrl: typeof saved.gasUrl === 'string' && saved.gasUrl.trim() ? saved.gasUrl.trim() : DEFAULT_GAS_URL,
           checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1',
           autoSave: saved.autoSave === 'auto' ? 'auto' : 'manual'
         };
@@ -1145,7 +1287,7 @@
         el.toastEl.textContent = msg;
         el.toastEl.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => el.toastEl.classList.remove('show'), 3000);
+        toastTimer = setTimeout(() => el.toastEl.classList.remove('show'), 3200);
       }
 
       function escapeHtml(str) {
@@ -1174,25 +1316,130 @@
           .join('');
       }
 
+      function syncViewportClasses() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const isLandscape = w > h;
+        const root = document.documentElement;
+        root.classList.toggle('is-landscape', isLandscape);
+        root.classList.toggle('is-portrait', !isLandscape);
+        root.classList.toggle('is-compact-height', isLandscape && h <= 540);
+        root.classList.toggle('is-phone', w <= 700);
+        root.classList.toggle('is-tablet', w > 700 && w <= 1050);
+        root.classList.toggle('is-desktop', w > 1050);
+
+        if (state.lastRenderGeometry) {
+          const { srcW, srcH, boxes } = state.lastRenderGeometry;
+          drawBoundingBoxes(srcW, srcH, boxes);
+        }
+      }
+
       /* ========================================================================
-         4. PWA MANIFEST & INSTALL HANDLER
+         4. HIGH-RES 512x512 PWA ICON GENERATOR & DYNAMIC MANIFEST (ORIENTATION: ANY)
          ======================================================================== */
+      function buildHighResAppIconPng(size = 512) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const r = Math.round(size * 0.22);
+
+        // Rounded icon base with deep obsidian-teal gradient
+        ctx.beginPath();
+        ctx.moveTo(r, 0);
+        ctx.lineTo(size - r, 0);
+        ctx.quadraticCurveTo(size, 0, size, r);
+        ctx.lineTo(size, size - r);
+        ctx.quadraticCurveTo(size, size, size - r, size);
+        ctx.lineTo(r, size);
+        ctx.quadraticCurveTo(0, size, 0, size - r);
+        ctx.lineTo(0, r);
+        ctx.quadraticCurveTo(0, 0, r, 0);
+        ctx.closePath();
+        ctx.clip();
+
+        const bgGrad = ctx.createLinearGradient(0, 0, size, size);
+        bgGrad.addColorStop(0, '#090f15');
+        bgGrad.addColorStop(0.55, '#0f292e');
+        bgGrad.addColorStop(1, '#115e59');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, size, size);
+
+        // Radial optical glow
+        const glow = ctx.createRadialGradient(size * 0.5, size * 0.45, size * 0.05, size * 0.5, size * 0.45, size * 0.48);
+        glow.addColorStop(0, 'rgba(45, 212, 191, 0.35)');
+        glow.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, size, size);
+
+        // Viewfinder corner brackets
+        const m = size * 0.14;
+        const bLen = size * 0.12;
+        ctx.strokeStyle = '#2dd4bf';
+        ctx.lineWidth = Math.max(4, size * 0.026);
+        ctx.lineCap = 'round';
+
+        ctx.beginPath();
+        ctx.moveTo(m, m + bLen); ctx.lineTo(m, m); ctx.lineTo(m + bLen, m);
+        ctx.moveTo(size - m - bLen, m); ctx.lineTo(size - m, m); ctx.lineTo(size - m, m + bLen);
+        ctx.moveTo(m, size - m - bLen); ctx.lineTo(m, size - m); ctx.lineTo(m + bLen, size - m);
+        ctx.moveTo(size - m - bLen, size - m); ctx.lineTo(size - m, size - m); ctx.lineTo(size - m, size - m - bLen);
+        ctx.stroke();
+
+        // License plate card in center
+        const pw = size * 0.62;
+        const ph = size * 0.31;
+        const px = (size - pw) / 2;
+        const py = (size - ph) / 2;
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(3, size * 0.015);
+        ctx.beginPath();
+        ctx.roundRect(px, py, pw, ph, size * 0.04);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `900 ${Math.round(size * 0.115)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ALPR', size * 0.5, py + ph * 0.44);
+
+        ctx.fillStyle = '#0d9488';
+        ctx.font = `700 ${Math.round(size * 0.048)}px sans-serif`;
+        ctx.fillText('THAI VISION', size * 0.5, py + ph * 0.78);
+
+        // Glowing cyan laser scan line
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = Math.max(3, size * 0.016);
+        ctx.beginPath();
+        ctx.moveTo(size * 0.12, size * 0.5);
+        ctx.lineTo(size * 0.88, size * 0.5);
+        ctx.stroke();
+
+        return c.toDataURL('image/png');
+      }
+
       function setupDynamicManifest() {
         try {
+          const icon512 = buildHighResAppIconPng(512);
+          const icon192 = buildHighResAppIconPng(192);
+
+          const appleLink = document.getElementById('appleTouchIcon');
+          if (appleLink) appleLink.href = icon512;
+
           const manifest = {
             name: 'Thai ALPR Vision',
             short_name: 'Thai ALPR',
             start_url: location.href,
             scope: './',
             display: 'standalone',
+            orientation: 'any',
             background_color: '#0f1417',
             theme_color: '#0f1417',
             icons: [
-              {
-                src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230f1417'/%3E%3Crect x='22' y='56' width='148' height='80' rx='18' fill='%23161d22' stroke='%232dd4bf' stroke-width='8'/%3E%3Ctext x='96' y='110' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='44' fill='%23f8fafc'%3EALPR%3C/text%3E%3C/svg%3E",
-                sizes: '192x192',
-                type: 'image/svg+xml'
-              }
+              { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+              { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
             ]
           };
           const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
@@ -1262,7 +1509,6 @@
               break;
             } catch (err) {
               state.ortLastError = String(err.message || err);
-              console.warn('ONNX load failed for:', url, err);
             }
           }
         }
@@ -1351,7 +1597,6 @@
         const CONF_THRESHOLD = 0.25;
 
         const pushCandidate = (rawCx, rawCy, rawBw, rawBh, conf, isCornerFormat = false) => {
-          // Support both normalized [0..1] and pixel [0..640] coordinates automatically
           const isNormalized = Math.max(Math.abs(rawBw), Math.abs(rawBh), Math.abs(rawCx)) <= 1.5;
           const mult = isNormalized ? INPUT_SIZE : 1;
 
@@ -1417,9 +1662,8 @@
         }
 
         return nonMaxSuppression(candidates, 0.45).map((box) => {
-          // Generous padding so top/bottom lines (สยท / 222) and outer letters (ฆ, 5) stay intact
-          const padW = box.w * 0.08;
-          const padH = box.h * 0.10;
+          const padW = box.w * 0.05;
+          const padH = box.h * 0.06;
           const x = Math.max(0, Math.round(box.x - padW));
           const y = Math.max(0, Math.round(box.y - padH));
           const w = Math.min(srcW - x, Math.round(box.w + padW * 2));
@@ -1454,11 +1698,6 @@
         return union > 0 ? inter / union : 0;
       }
 
-      /**
-       * Whole-Plate Rectangular Contour Fallback:
-       * Finds the full bright/reflective license plate body (including 2-3 line square plates)
-       * instead of cropping a single inner line like the province name.
-       */
       function detectWholePlateContourFallback(sourceEl, srcW, srcH) {
         const workW = 240;
         const scale = workW / srcW;
@@ -1490,7 +1729,7 @@
             const start = y * workW + x;
             if (lum[start] < brightThresh || visited[start]) continue;
 
-            let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+            let minX = x, maxX = x, minY = y, maxY = y;
             const stack = [start];
             visited[start] = 1;
 
@@ -1498,7 +1737,6 @@
               const curr = stack.pop();
               const cy = Math.floor(curr / workW);
               const cx = curr - cy * workW;
-              area++;
               if (cx < minX) minX = cx;
               if (cx > maxX) maxX = cx;
               if (cy < minY) minY = cy;
@@ -1519,17 +1757,16 @@
             const bw = maxX - minX + 1;
             const bh = maxY - minY + 1;
             const ratio = bw / Math.max(1, bh);
-            // Thai plates are either ~1.15-1.55 (motorcycle/square 3-line) or ~1.8-2.6 (car/truck)
             if (bw >= workW * 0.25 && bh >= workH * 0.14 && ratio >= 1.0 && ratio <= 3.2) {
               const centerDist = Math.hypot((minX + bw / 2) - workW / 2, (minY + bh / 2) - workH / 2) / workW;
               const score = (bw * bh) * (1.2 - centerDist);
               if (score > bestScore) {
                 bestScore = score;
                 bestPlate = {
-                  x: Math.max(0, Math.round((minX - bw * 0.04) / scale)),
-                  y: Math.max(0, Math.round((minY - bh * 0.04) / scale)),
-                  w: Math.min(srcW, Math.round((bw * 1.08) / scale)),
-                  h: Math.min(srcH, Math.round((bh * 1.08) / scale)),
+                  x: Math.max(0, Math.round((minX - bw * 0.02) / scale)),
+                  y: Math.max(0, Math.round((minY - bh * 0.02) / scale)),
+                  w: Math.min(srcW, Math.round((bw * 1.04) / scale)),
+                  h: Math.min(srcH, Math.round((bh * 1.04) / scale)),
                   conf: 0.72
                 };
               }
@@ -1539,7 +1776,6 @@
 
         if (bestPlate) return [bestPlate];
 
-        // Safe full-frame centered fallback for close-up plate photos
         return [{
           x: Math.round(srcW * 0.06),
           y: Math.round(srcH * 0.06),
@@ -1550,19 +1786,24 @@
       }
 
       /* ========================================================================
-         7. 8x8 CLAHE + DUAL-PASS PREPROCESSING (GRAYSCALE & OTSU BINARY)
+         7. 8x8 CLAHE + BORDER TRIMMING + DUAL-PASS PREPROCESSING
          ======================================================================== */
       function preprocessPlateCrop(rawCanvas) {
-        // Upscale generously so both large letters (สยท) and small province text (กรุงเทพมหานคร) are crisp
+        // Trim outer 4% border frame so black plate borders never turn into fake "1" or "|"
+        const trimX = Math.round(rawCanvas.width * 0.04);
+        const trimY = Math.round(rawCanvas.height * 0.04);
+        const innerW = Math.max(20, rawCanvas.width - trimX * 2);
+        const innerH = Math.max(20, rawCanvas.height - trimY * 2);
+
         const targetW = 480;
-        const aspect = rawCanvas.height / Math.max(1, rawCanvas.width);
-        const targetH = Math.max(130, Math.min(420, Math.round(targetW * aspect)));
+        const aspect = innerH / innerW;
+        const targetH = Math.max(130, Math.min(440, Math.round(targetW * aspect)));
 
         const grayCanvas = document.createElement('canvas');
         grayCanvas.width = targetW;
         grayCanvas.height = targetH;
         const gctx = grayCanvas.getContext('2d', { willReadFrequently: true });
-        gctx.drawImage(rawCanvas, 0, 0, targetW, targetH);
+        gctx.drawImage(rawCanvas, trimX, trimY, innerW, innerH, 0, 0, targetW, targetH);
 
         const imgData = gctx.getImageData(0, 0, targetW, targetH);
         const data = imgData.data;
@@ -1578,11 +1819,9 @@
         }
         const isRedPlate = (redDominantCount / total) > 0.28;
 
-        // 1. 8x8 Tile CLAHE + Gentle Unsharp Mask
-        const claheGray = applyClahe8x8(gray, targetW, targetH, 2.2);
-        const sharpGray = applyUnsharpMask(claheGray, targetW, targetH, 0.4);
+        const claheGray = applyClahe8x8(gray, targetW, targetH, 2.1);
+        const sharpGray = applyUnsharpMask(claheGray, targetW, targetH, 0.38);
 
-        // Save enhanced grayscale canvas (best for Tesseract LSTM on embossed multi-line plates)
         for (let i = 0; i < total; i++) {
           const p = i * 4;
           const v = sharpGray[i];
@@ -1593,18 +1832,15 @@
         }
         gctx.putImageData(imgData, 0, 0);
 
-        // 2. Otsu Binarization canvas (for preview & glyph structural verification)
         const binCanvas = document.createElement('canvas');
         binCanvas.width = targetW;
         binCanvas.height = targetH;
         const bctx = binCanvas.getContext('2d');
         const binImg = bctx.createImageData(targetW, targetH);
         const otsuT = computeOtsuThreshold(sharpGray);
-        const binary = new Uint8Array(total);
 
         for (let i = 0; i < total; i++) {
-          const isInk = sharpGray[i] < otsuT * 0.96;
-          binary[i] = isInk ? 1 : 0;
+          const isInk = sharpGray[i] < otsuT * 0.94;
           const p = i * 4;
           const val = isInk ? 15 : 248;
           binImg.data[p] = val;
@@ -1614,7 +1850,7 @@
         }
         bctx.putImageData(binImg, 0, 0);
 
-        return { grayCanvas, binCanvas, binary, width: targetW, height: targetH, isRedPlate };
+        return { grayCanvas, binCanvas, width: targetW, height: targetH, isRedPlate };
       }
 
       function applyClahe8x8(gray, w, h, clipLimit) {
@@ -1706,8 +1942,18 @@
         return threshold;
       }
 
+      function sliceCanvasBand(srcCanvas, yStartRatio, yEndRatio) {
+        const sy = Math.max(0, Math.floor(srcCanvas.height * yStartRatio));
+        const sh = Math.max(24, Math.floor(srcCanvas.height * (yEndRatio - yStartRatio)));
+        const band = document.createElement('canvas');
+        band.width = srcCanvas.width;
+        band.height = sh;
+        band.getContext('2d').drawImage(srcCanvas, 0, sy, srcCanvas.width, sh, 0, 0, srcCanvas.width, sh);
+        return band;
+      }
+
       /* ========================================================================
-         8. 77 PROVINCES MATCHER + MULTI-LINE THAI PLATE PARSER
+         8. 77 PROVINCES MATCHER (CONSONANT SKELETON) + SLIDING-WINDOW PLATE PARSER
          ======================================================================== */
       function levenshtein(a, b) {
         const m = a.length, n = b.length;
@@ -1727,26 +1973,38 @@
         const thaiOnly = String(lineText || '').replace(/[^ก-ฮะ-ูเ-์]/g, '');
         if (thaiOnly.length < 3) return null;
 
-        // Special high-frequency BKK variants (e.g., พมหานค, กรุงเทพ, กทม)
-        if (/กรุงเทพ|มหานค|พมหานค|กทม/.test(thaiOnly)) {
+        if (/กรุงเทพ|มหานค|พมหานค|กทม|กรงเทพ/.test(thaiOnly)) {
           return 'กรุงเทพมหานคร';
         }
 
+        const inputConsonants = thaiOnly.replace(/[^ก-ฮ]/g, '');
         let bestProv = null;
         let bestScore = 0;
 
         for (const prov of THAI_PROVINCES) {
           if (thaiOnly.includes(prov) || prov.includes(thaiOnly)) {
             const ratio = Math.min(thaiOnly.length, prov.length) / Math.max(thaiOnly.length, prov.length);
-            if (ratio >= 0.55 && ratio > bestScore) {
+            if (ratio >= 0.50 && ratio > bestScore) {
               bestScore = ratio;
               bestProv = prov;
             }
-          } else if (Math.abs(thaiOnly.length - prov.length) <= 3) {
-            const dist = levenshtein(thaiOnly, prov);
-            const sim = 1 - dist / Math.max(thaiOnly.length, prov.length);
-            if (sim >= 0.68 && sim > bestScore) {
+          }
+
+          // Compare full string
+          if (Math.abs(thaiOnly.length - prov.length) <= 4) {
+            const sim = 1 - levenshtein(thaiOnly, prov) / Math.max(thaiOnly.length, prov.length);
+            if (sim >= 0.62 && sim > bestScore) {
               bestScore = sim;
+              bestProv = prov;
+            }
+          }
+
+          // Compare consonant skeleton (resilient when graphic background drops upper/lower vowels)
+          const provConsonants = prov.replace(/[^ก-ฮ]/g, '');
+          if (inputConsonants.length >= 3 && Math.abs(inputConsonants.length - provConsonants.length) <= 3) {
+            const cSim = 1 - levenshtein(inputConsonants, provConsonants) / Math.max(inputConsonants.length, provConsonants.length);
+            if (cSim >= 0.70 && cSim > bestScore) {
+              bestScore = cSim;
               bestProv = prov;
             }
           }
@@ -1754,34 +2012,16 @@
         return bestProv;
       }
 
-      function parseAndClassifyThaiPlate(rawOcrText, isRedPlate) {
-        const rawLines = String(rawOcrText || '')
-          .split(/\r?\n/)
-          .map((l) => l.replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))).trim())
-          .filter(Boolean);
+      function tryMatchPlateCandidate(candidateStr, detectedProvince, isRedPlate) {
+        // Strip embossed "ขส" / "คส" / "บส" seal when attached after a valid prefix
+        const cleaned = String(candidateStr || '')
+          .replace(/(ขส|คส|บส)$/g, '')
+          .replace(/[^0-9ก-ฮ\-]/g, '');
 
-        let detectedProvince = '';
-        const plateLines = [];
+        if (!cleaned) return null;
 
-        for (const line of rawLines) {
-          const prov = matchThaiProvince(line);
-          if (prov && !detectedProvince) {
-            detectedProvince = prov;
-            continue; // Strip province line from plate number
-          }
-          // Strip small serial numbers like "610349298" (7+ consecutive digits)
-          const withoutSerial = line.replace(/\b[0-9]{6,}\b/g, '');
-          const cleaned = withoutSerial.replace(/[^0-9ก-ฮ\-]/g, '');
-          if (cleaned.length >= 1) {
-            plateLines.push(cleaned);
-          }
-        }
-
-        // Combine remaining non-province lines (e.g., ["สยท", "222"] -> "สยท222")
-        const joined = plateLines.join('');
-
-        // 1. Commercial Truck / Bus with hyphen (e.g., 32-0394)
-        const truckHyphen = joined.match(/^([1-9][0-9])-([0-9]{4})/);
+        // 1. Commercial Truck / Bus (32-0394 or 320394)
+        const truckHyphen = cleaned.match(/([1-9][0-9])-([0-9]{4})/);
         if (truckHyphen) {
           return {
             plate: `${truckHyphen[1]}-${truckHyphen[2]}`,
@@ -1791,9 +2031,7 @@
             valid: true
           };
         }
-
-        // 6-digit pure numeric truck plate where OCR missed hyphen (320394 -> 32-0394)
-        const truckSix = joined.match(/^([1-9][0-9])([0-9]{4})$/);
+        const truckSix = cleaned.match(/^([1-9][0-9])([0-9]{4})$/);
         if (truckSix) {
           return {
             plate: `${truckSix[1]}-${truckSix[2]}`,
@@ -1805,8 +2043,8 @@
         }
 
         // 2. Red Dealer Plate (ก-1234)
-        const redMatch = joined.match(/^([ก-ฮ])-?([0-9]{4})$/);
-        if (redMatch && (isRedPlate || joined.includes('-'))) {
+        const redMatch = cleaned.match(/^([ก-ฮ])-([0-9]{4})$/);
+        if (redMatch) {
           return {
             plate: `${redMatch[1]}-${redMatch[2]}`,
             province: detectedProvince,
@@ -1816,10 +2054,10 @@
           };
         }
 
-        const compact = joined.replace(/-/g, '');
+        const compact = cleaned.replace(/-/g, '');
         const chars = Array.from(compact);
 
-        // 3. Modern prefix [1-9] + 2 Thai letters + 1-4 digits (e.g., 5กข2662, 1กธ9586)
+        // 3. Modern prefix [1-9] + 2 Thai letters + 1-4 digits (e.g., 1กธ 9586, 5กข 2662)
         if (chars.length >= 4 && chars.length <= 7 && /^[1-9ธรา]/.test(chars[0]) && isLikelyThaiSlot(chars[1]) && isLikelyThaiSlot(chars[2])) {
           const leadDigit = coerceToDigit(chars[0]);
           const c1 = coerceToThaiConsonant(chars[1]);
@@ -1872,8 +2110,50 @@
           }
         }
 
+        return null;
+      }
+
+      function parseAndClassifyThaiPlate(rawOcrText, isRedPlate) {
+        const rawLines = String(rawOcrText || '')
+          .split(/\r?\n/)
+          .map((l) => l.replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))).trim())
+          .filter(Boolean);
+
+        let detectedProvince = '';
+        const plateLines = [];
+
+        for (const line of rawLines) {
+          const prov = matchThaiProvince(line);
+          if (prov && !detectedProvince) {
+            detectedProvince = prov;
+            continue;
+          }
+          // Remove tiny serial watermarks (6+ consecutive digits like 642132411)
+          const withoutSerial = line.replace(/[0-9]{6,}/g, '');
+          const cleaned = withoutSerial.replace(/[^0-9ก-ฮ\-]/g, '');
+          if (cleaned.length >= 1) {
+            plateLines.push(cleaned);
+          }
+        }
+
+        const joined = plateLines.join('');
+
+        // Direct full-string check first
+        const direct = tryMatchPlateCandidate(joined, detectedProvince, isRedPlate);
+        if (direct) return direct;
+
+        // Sliding window extraction to bypass leading/trailing border noise or "ขส" stamp
+        const compactChars = Array.from(joined.replace(/-/g, ''));
+        for (let start = 0; start < compactChars.length; start++) {
+          for (let len = Math.min(7, compactChars.length - start); len >= 3; len--) {
+            const sub = compactChars.slice(start, start + len).join('');
+            const match = tryMatchPlateCandidate(sub, detectedProvince, isRedPlate);
+            if (match) return match;
+          }
+        }
+
         return {
-          plate: compact || 'ไม่พบข้อความชัดเจน',
+          plate: joined || 'ไม่พบข้อความชัดเจน',
           province: detectedProvince,
           category: 'โปรดตรวจสอบและแก้ไขตัวอักษร',
           badgeClass: '',
@@ -1892,8 +2172,105 @@
       }
 
       /* ========================================================================
-         9. MAIN ANALYSIS PIPELINE
+         9. MULTI-ZONE OCR PIPELINE (2-LINE CAR & 3-LINE SQUARE PLATES)
          ======================================================================== */
+      async function runMultiZoneOcr(grayCanvas, binCanvas, isRedPlate) {
+        const aspect = grayCanvas.width / Math.max(1, grayCanvas.height);
+        let bestParsed = { plate: 'ไม่พบข้อความชัดเจน', province: '', category: 'โปรดตรวจสอบและแก้ไขตัวอักษร', badgeClass: '', valid: false };
+        let bestConf = 0;
+
+        // Pass 1: Full CLAHE grayscale plate
+        const fullGray = await state.tesseractWorker.recognize(grayCanvas);
+        const fullText = fullGray?.data?.text || '';
+        const fullConf = Number(fullGray?.data?.confidence || 0);
+        const fullParsed = parseAndClassifyThaiPlate(fullText, isRedPlate);
+
+        if (fullParsed.valid) {
+          bestParsed = fullParsed;
+          bestConf = fullConf;
+        } else if (fullParsed.province) {
+          bestParsed.province = fullParsed.province;
+        }
+
+        // Pass 2: Zone-Specific Recognition (isolates main plate characters from province graphic / 3-line stack)
+        if (!bestParsed.valid || !bestParsed.province) {
+          if (aspect < 1.68) {
+            // Square / 3-Line Plate (e.g., "1กธ" / "ปัตตานี" / "9586")
+            const topBand = sliceCanvasBand(grayCanvas, 0.00, 0.42);
+            const midBand = sliceCanvasBand(grayCanvas, 0.34, 0.68);
+            const botBand = sliceCanvasBand(grayCanvas, 0.60, 1.00);
+
+            await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '7' });
+            const [topRes, midRes, botRes] = await Promise.all([
+              state.tesseractWorker.recognize(topBand),
+              state.tesseractWorker.recognize(midBand),
+              state.tesseractWorker.recognize(botBand)
+            ]);
+            await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '6' });
+
+            const combined3Line = [
+              topRes?.data?.text || '',
+              midRes?.data?.text || '',
+              botRes?.data?.text || ''
+            ].join('\n');
+
+            const zoneParsed = parseAndClassifyThaiPlate(combined3Line, isRedPlate);
+            const zoneConf = Math.max(fullConf, Number(topRes?.data?.confidence || 0), Number(botRes?.data?.confidence || 0));
+
+            if (zoneParsed.valid && !bestParsed.valid) {
+              bestParsed = zoneParsed;
+              bestConf = zoneConf;
+            }
+            if (!bestParsed.province && zoneParsed.province) {
+              bestParsed.province = zoneParsed.province;
+            }
+          } else {
+            // Wide / 2-Line Car/Truck Plate (e.g., "ฆษ 8822" top + "กรุงเทพมหานคร" bottom)
+            const upperBand = sliceCanvasBand(grayCanvas, 0.00, 0.68);
+            const lowerBand = sliceCanvasBand(grayCanvas, 0.56, 1.00);
+
+            await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '7' });
+            const [upRes, lowRes] = await Promise.all([
+              state.tesseractWorker.recognize(upperBand),
+              state.tesseractWorker.recognize(lowerBand)
+            ]);
+            await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '6' });
+
+            const combined2Line = [
+              upRes?.data?.text || '',
+              lowRes?.data?.text || ''
+            ].join('\n');
+
+            const zoneParsed = parseAndClassifyThaiPlate(combined2Line, isRedPlate);
+            const zoneConf = Math.max(fullConf, Number(upRes?.data?.confidence || 0));
+
+            if (zoneParsed.valid && !bestParsed.valid) {
+              bestParsed = zoneParsed;
+              bestConf = zoneConf;
+            }
+            if (!bestParsed.province && zoneParsed.province) {
+              bestParsed.province = zoneParsed.province;
+            }
+          }
+        }
+
+        // Pass 3: Otsu Binary fallback if still not matched
+        if (!bestParsed.valid) {
+          const binRes = await state.tesseractWorker.recognize(binCanvas);
+          const binParsed = parseAndClassifyThaiPlate(binRes?.data?.text || '', isRedPlate);
+          if (binParsed.valid) {
+            const savedProv = bestParsed.province;
+            bestParsed = binParsed;
+            if (!bestParsed.province && savedProv) bestParsed.province = savedProv;
+            bestConf = Math.max(bestConf, Number(binRes?.data?.confidence || 0));
+          } else if (!bestParsed.province && binParsed.province) {
+            bestParsed.province = binParsed.province;
+          }
+        }
+
+        return { parsed: bestParsed, ocrConf: bestConf };
+      }
+
       async function analyzeFrame(sourceEl, isManualTrigger = false) {
         if (state.isAnalyzing) return;
         const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width;
@@ -1904,8 +2281,15 @@
         const t0 = performance.now();
         el.stageOverlayBadge.textContent = 'กำลังวิเคราะห์ป้าย...';
 
+        // Clear stale manual values when user triggers a fresh photo/capture analysis
+        if (isManualTrigger) {
+          el.manualPlateInput.value = '';
+          el.manualProvinceInput.value = '';
+        }
+
         try {
           const { boxes, detector } = await detectPlateRegions(sourceEl, srcW, srcH);
+          state.lastRenderGeometry = { srcW, srcH, boxes };
           drawBoundingBoxes(srcW, srcH, boxes);
 
           if (!boxes || boxes.length === 0) {
@@ -1937,21 +2321,7 @@
             return;
           }
 
-          // Pass 1: Enhanced CLAHE Grayscale (preserves fine Thai curves & embossed letters)
-          const ocrGray = await state.tesseractWorker.recognize(grayCanvas);
-          let parsed = parseAndClassifyThaiPlate(ocrGray?.data?.text || '', isRedPlate);
-          let ocrConf = Number(ocrGray?.data?.confidence || 0);
-
-          // Pass 2: Fallback to Binary Otsu if Pass 1 did not match a valid Thai plate template
-          if (!parsed.valid) {
-            const ocrBin = await state.tesseractWorker.recognize(binCanvas);
-            const parsedBin = parseAndClassifyThaiPlate(ocrBin?.data?.text || '', isRedPlate);
-            if (parsedBin.valid || Number(ocrBin?.data?.confidence || 0) > ocrConf) {
-              parsed = parsedBin;
-              ocrConf = Number(ocrBin?.data?.confidence || 0);
-            }
-          }
-
+          const { parsed, ocrConf } = await runMultiZoneOcr(grayCanvas, binCanvas, isRedPlate);
           const combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.4 + ocrConf * 0.6) * 10) / 10);
           const elapsed = Math.round(performance.now() - t0);
 
@@ -1984,8 +2354,8 @@
                 await recordPlateEntry(parsed.plate, parsed.province, parsed.category, combinedConf, 'กล้องสด (อัตโนมัติ)');
               }
             }
-          } else if (parsed.province && !el.manualProvinceInput.value) {
-            el.manualProvinceInput.value = parsed.province;
+          } else {
+            if (parsed.province) el.manualProvinceInput.value = parsed.province;
           }
         } catch (err) {
           console.error('Frame analysis error:', err);
@@ -2183,7 +2553,7 @@
       }
 
       /* ========================================================================
-         11. DATA NORMALIZATION & 2-WAY GOOGLE SHEETS LIVE SYNC
+         11. DATA NORMALIZATION & 2-WAY GOOGLE SHEETS 8-COLUMN SYNC
          ======================================================================== */
       function sanitizePlateInput(raw) {
         return String(raw || '')
@@ -2235,8 +2605,7 @@
       }
 
       async function flushSyncQueue() {
-        const url = state.settings.gasUrl;
-        if (!url || state.syncQueue.length === 0 || !navigator.onLine) {
+        if (!GAS_WEB_APP_URL || state.syncQueue.length === 0 || !navigator.onLine) {
           updateSyncBadge();
           return;
         }
@@ -2246,12 +2615,17 @@
         while (state.syncQueue.length > 0) {
           const item = state.syncQueue[0];
           try {
-            const resp = await fetch(url, {
+            const resp = await fetch(GAS_WEB_APP_URL, {
               method: 'POST',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
               body: JSON.stringify(item)
             });
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+            const resJson = await resp.json().catch(() => ({ ok: true }));
+            if (resJson && (resJson.ok === false || resJson.status === 'error')) {
+              throw new Error(resJson.error || resJson.message || 'Server error');
+            }
 
             const target = state.logs.find((l) => l.id === item.record.id);
             if (target) target.synced = true;
@@ -2270,15 +2644,11 @@
       }
 
       async function pullLatestFromSheets() {
-        const url = state.settings.gasUrl;
-        if (!url) {
-          showToast('ยังไม่ได้ตั้งค่า Google Apps Script URL');
-          return;
-        }
+        if (!GAS_WEB_APP_URL) return;
         try {
           el.syncStatusChip.textContent = 'กำลังดึงข้อมูล...';
           await flushSyncQueue();
-          const resp = await fetch(`${url}?action=list&limit=100`, { method: 'GET' });
+          const resp = await fetch(`${GAS_WEB_APP_URL}?action=list&limit=150`, { method: 'GET' });
           if (!resp.ok) throw new Error('HTTP ' + resp.status);
           const json = await resp.json();
           if (Array.isArray(json.records)) {
@@ -2401,6 +2771,8 @@
           const payload = {
             action: actionType,
             adminPin: pin,
+            oldPlate: rec.plate,
+            oldTimestamp: rec.timestamp,
             record: {
               ...rec,
               plate: actionType === 'update' ? updatedPlate : rec.plate,
@@ -2409,15 +2781,15 @@
             }
           };
 
-          const resp = await fetch(state.settings.gasUrl, {
+          const resp = await fetch(GAS_WEB_APP_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(payload)
           });
           const resJson = await resp.json().catch(() => ({ ok: resp.ok }));
 
-          if (resJson && resJson.ok === false) {
-            showToast(resJson.error || 'รหัส Admin PIN ไม่ถูกต้อง');
+          if (resJson && (resJson.ok === false || resJson.status === 'error')) {
+            showToast(resJson.error || resJson.message || 'รหัส Admin PIN ไม่ถูกต้อง');
             return;
           }
 
@@ -2448,9 +2820,9 @@
           showToast('ไม่มีข้อมูลสำหรับส่งออก');
           return;
         }
-        const headers = ['Timestamp', 'Plate', 'Province', 'Category', 'Confidence', 'Checkpoint', 'Source', 'Synced'];
+        const headers = ['Timestamp', 'Plate', 'Province', 'Category', 'Confidence', 'Checkpoint', 'Source', 'RecordID', 'Synced'];
         const rows = state.logs.map((r) => [
-          r.timestamp, r.plate, r.province || '', r.category, r.confidence, r.checkpoint, r.source, r.synced ? 'YES' : 'PENDING'
+          r.timestamp, r.plate, r.province || '', r.category, r.confidence, r.checkpoint, r.source, r.id, r.synced ? 'YES' : 'PENDING'
         ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
 
         const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
@@ -2520,7 +2892,6 @@
         el.btnCloseIosInstall.addEventListener('click', () => { el.iosInstallModal.hidden = true; });
 
         el.btnOpenSettings.addEventListener('click', () => {
-          el.gasUrlInput.value = state.settings.gasUrl;
           el.checkpointInput.value = state.settings.checkpoint;
           el.autoSaveSelect.value = state.settings.autoSave;
           el.settingsModal.hidden = false;
@@ -2529,20 +2900,20 @@
         el.btnCloseSettings.addEventListener('click', () => { el.settingsModal.hidden = true; });
         el.btnSaveSettings.addEventListener('click', () => {
           state.settings = {
-            gasUrl: el.gasUrlInput.value.trim() || DEFAULT_GAS_URL,
             checkpoint: el.checkpointInput.value.trim() || 'Gate-1',
             autoSave: el.autoSaveSelect.value === 'auto' ? 'auto' : 'manual'
           };
           saveJson(STORAGE_KEYS.SETTINGS, state.settings);
           el.settingsModal.hidden = true;
           showToast('บันทึกการตั้งค่าเรียบร้อย');
-          pullLatestFromSheets();
         });
 
         el.btnCancelAdmin.addEventListener('click', () => { el.adminActionModal.hidden = true; });
         el.btnConfirmEdit.addEventListener('click', () => submitAdminMutation('update'));
         el.btnConfirmDelete.addEventListener('click', () => submitAdminMutation('delete'));
 
+        window.addEventListener('resize', syncViewportClasses);
+        window.addEventListener('orientationchange', () => setTimeout(syncViewportClasses, 120));
         window.addEventListener('online', () => { updateSyncBadge(); flushSyncQueue(); });
         window.addEventListener('offline', updateSyncBadge);
         window.addEventListener('beforeunload', () => {
@@ -2551,12 +2922,18 @@
         });
       }
 
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        try { screen.orientation.unlock(); } catch {}
+      }
+
+      syncViewportClasses();
       setupDynamicManifest();
       populateProvinceDatalist();
       bindEvents();
       renderLogs();
       updateSyncBadge();
       initEngines();
+      flushSyncQueue();
     })();
   </script>
 </body>
