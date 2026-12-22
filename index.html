@@ -1020,6 +1020,11 @@
         return "รถยนต์";
       }
 
+      function extractCategoryFromSource(sourceStr) {
+        const m = String(sourceStr || "").match(/\(([^)]+)\)/);
+        return m ? m[1].trim() : "";
+      }
+
       function isProvinceOrNoiseText(str) {
         const compact = String(str || "").replace(/[^ก-ฮA-Za-z]/g, "").toUpperCase();
         if (!compact) return false;
@@ -1207,7 +1212,6 @@
           }
         }
 
-        // ทดสอบขนาดยอดนิยม (640 และ 320) หรืออ่านขนาดที่โมเดลต้องการจากข้อความแจ้งเตือน
         for (const candidateSize of [640, 320]) {
           let dummy = null;
           try {
@@ -1384,7 +1388,7 @@
           const d2 = output.dims[2] || 8400;
 
           const candidates = [];
-          const isTransposed = d1 > d2; // ทรง [1, numAnchors, channels] หรือ [1, maxDet, 6]
+          const isTransposed = d1 > d2;
 
           if (isTransposed) {
             const numRows = d1;
@@ -1433,7 +1437,6 @@
               }
             }
           } else {
-            // ทรงมาตรฐาน Ultralytics YOLOv8: [1, 4+nc, numAnchors]
             const numChannels = d1;
             const numAnchors = d2;
             for (let i = 0; i < numAnchors; i++) {
@@ -1516,7 +1519,6 @@
             return det;
           }
         }
-        // Fallback อัตโนมัติเมื่อ YOLO ยังไม่เจอกรอบป้าย
         return detectPlateCandidateInLiveFrame(sourceEl);
       }
 
@@ -1716,7 +1718,6 @@
         return { x: x0, y: bestY0, w: cw, h: ch, isLemonYellowPlate };
       }
 
-      // ปรับปรุงสำหรับป้ายประมูลพื้นหลังกราฟิก (ชมพู/ส้ม/ม่วง/ฟ้า): ลดทอนสีสันพื้นหลังเพื่อให้เหลือเฉพาะหมึกสีดำคมชัด
       function applyLocalContrastAndSharpen(wctx, w, h) {
         const imgData = wctx.getImageData(0, 0, w, h);
         const px = imgData.data;
@@ -2077,10 +2078,10 @@
       }
 
       function isSoSua24x32(grid) {
-        const topRightTail = gridInkDensity(grid, 16, 0, 23, 6);
-        const topLeftMidOpen = gridInkDensity(grid, 0, 0, 14, 4);
+        const topRightTail = gridInkDensity(grid, 16, 0, 23, 7);
+        const topLeftMidOpen = gridInkDensity(grid, 0, 0, 13, 4);
         const lowerLoop = gridInkDensity(grid, 3, 18, 20, 30);
-        return topRightTail > 0.14 && topLeftMidOpen < 0.06 && lowerLoop > 0.34;
+        return topRightTail > 0.12 && topLeftMidOpen < 0.10 && lowerLoop > 0.30;
       }
 
       function isLikelyLeadingDigitGlyph(glyph, mask, maskW) {
@@ -2100,7 +2101,6 @@
           return { prefixGlyphs: row.slice(0, 2), numberGlyphs: row.slice(2) };
         }
 
-        // ทะเบียนรถยนต์แถวเดียว 7 หลัก (เช่น 5กข 2662) ต้องเป็น 3 หลักหน้า + 4 หลักหลังเสมอ
         if (row.length >= 7) {
           return {
             prefixGlyphs: row.slice(0, 3),
@@ -2314,7 +2314,7 @@
         };
       }
 
-      // แยกความแตกต่างเชิงโครงสร้างของ ฆ, ษ, บ อย่างแม่นยำสำหรับป้ายประมูลและป้ายทั่วไป
+      // แยกความแตกต่างเชิงโครงสร้างของ ฆ, ษ, บ, ท, ส อย่างแม่นยำสำหรับป้ายประมูล ป้ายมอเตอร์ไซค์ และป้ายทั่วไป
       function disambiguateThaiPlateConsonants(rawThai, glyphs, mask, maskW) {
         if (!rawThai || !glyphs || glyphs.length !== rawThai.length) return rawThai;
         const sortedH = glyphs.map((g) => g.bh).sort((a, b) => a - b);
@@ -2332,36 +2332,40 @@
             continue;
           }
 
-          // ฆ (ฆอระฆัง): มีคาน/หยักช่วงกลางบน + มี 2 ห่วงด้านล่างซ้าย-ขวา และมีร่องเว้าตรงกลางฐานล่าง
+          // ฆ (ฆอระฆัง): มีรอยหยักกลางยอดบน + คานกลาง + 2 ห่วงด้านล่างซ้าย-ขวา + ร่องเว้าตรงกลางฐานล่าง (ไม่รวม ท)
+          const topCrownDip = gridInkDensity(grid, 9, 0, 14, 5);
           const midUpperBar = gridInkDensity(grid, 4, 8, 18, 16);
           const botLeftLoop = gridInkDensity(grid, 1, 19, 10, 31);
           const botRightLoop = gridInkDensity(grid, 13, 19, 22, 31);
           const botCenterNotch = gridInkDensity(grid, 10, 25, 13, 31);
           const looksLikeKhoRakhang =
-            midUpperBar >= 0.25 &&
-            botLeftLoop >= 0.28 &&
-            botRightLoop >= 0.28 &&
+            midUpperBar >= 0.24 &&
+            botLeftLoop >= 0.26 &&
+            botRightLoop >= 0.26 &&
             botCenterNotch < 0.30 &&
-            (g.bw / g.bh) > 0.54;
+            (g.bw / g.bh) > 0.54 &&
+            (ch !== "ผ" || topCrownDip < 0.28);
 
-          // ษ (ษอฤๅษี): ด้านบนเปิดเป็นรูปตัว U, เส้นตั้งซ้ายตรง, ฐานล่างเรียบ, มีขีดเฉียงด้านในซีกขวา
+          // ษ (ษอฤๅษี): มีผนังตั้งทั้งซ้ายและขวา (ต่างจาก ง ที่ไม่มีผนังซ้าย) + ฐานล่างเรียบ + ขีดเฉียงด้านในซีกขวา
           const topUChannelOpen = gridInkDensity(grid, 7, 2, 15, 11);
-          const straightLeftWall = gridInkDensity(grid, 1, 4, 6, 26);
-          const flatBottomBar = gridInkDensity(grid, 4, 26, 19, 31);
-          const innerRightSlash = gridInkDensity(grid, 11, 10, 19, 21);
+          const leftWall = gridInkDensity(grid, 0, 4, 7, 26);
+          const rightWall = gridInkDensity(grid, 16, 4, 23, 26);
+          const flatBottomBar = gridInkDensity(grid, 4, 25, 19, 31);
+          const innerRightSlash = gridInkDensity(grid, 10, 9, 19, 21);
 
           const looksLikeSoRuesi =
-            topUChannelOpen < 0.16 &&
-            straightLeftWall > 0.42 &&
-            flatBottomBar > 0.40 &&
-            innerRightSlash >= 0.18;
+            topUChannelOpen < 0.22 &&
+            leftWall > 0.34 &&
+            rightWall > 0.34 &&
+            flatBottomBar > 0.35 &&
+            innerRightSlash >= 0.14;
 
-          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ" || ch === "ช" || ch === "ท")) {
+          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ" || ch === "ช" || ch === "ผ")) {
             chars[i] = "ฆ";
           } else if (looksLikeSoRuesi && (ch === "บ" || ch === "ง" || ch === "ษ" || ch === "พ")) {
             chars[i] = "ษ";
           } else if (!isTallAscender && (ch === "ฝ" || ch === "ฟ" || ch === "ป" || ch === "ฬ")) {
-            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.18 ? "ษ" : "บ");
+            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.14 ? "ษ" : "บ");
           } else if (ch === "จ" || ch === "ร") {
             const topLeft = gridInkDensity(grid, 0, 0, 7, 7);
             if (topLeft > 0.38) chars[i] = "ธ";
@@ -2405,17 +2409,33 @@
         renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, probeW, glyphs, 2.1, 22);
         await state.thaWorker.setParameters({ tessedit_pageseg_mode: "7" });
         const tRes = await state.thaWorker.recognize(el.partLeftCanvas);
+        const lineConf = Number(tRes?.data?.confidence || 78);
         let rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, glyphs.length);
-        if (rawThai.length < glyphs.length) {
-          let charAcc = "";
+        let finalConf = lineConf;
+
+        // เมื่ออ่านรวมบรรทัดไม่ครบหรือความมั่นใจต่ำกว่า 84% (เช่น ป้ายประมูล ฆษ) ให้ตรวจซ้ำทีละตัวเดี่ยว (PSM 10)
+        if (rawThai.length < glyphs.length || lineConf < 84) {
+          const singleResults = [];
           for (const g of glyphs) {
-            const singleCh = await recognizeSingleThaiGlyphFast(g, cleanMask, probeW);
-            charAcc += singleCh.ch || "ก";
+            singleResults.push(await recognizeSingleThaiGlyphFast(g, cleanMask, probeW));
           }
-          rawThai = charAcc;
+          const singleWord = singleResults.map((r) => r.ch || "").join("");
+          const avgSingleConf = singleResults.reduce((s, r) => s + r.conf, 0) / Math.max(1, singleResults.length);
+
+          if (singleWord.length === glyphs.length && (rawThai.length < glyphs.length || avgSingleConf >= lineConf - 4)) {
+            rawThai = singleWord;
+            finalConf = Math.max(lineConf, avgSingleConf);
+          } else if (rawThai.length < glyphs.length) {
+            let merged = "";
+            for (let i = 0; i < glyphs.length; i++) {
+              merged += rawThai[i] || singleResults[i]?.ch || "ก";
+            }
+            rawThai = merged;
+          }
         }
+
         const thaiChars = disambiguateThaiPlateConsonants(rawThai, glyphs, cleanMask, probeW);
-        return { text: thaiChars, conf: Number(tRes?.data?.confidence || 78) };
+        return { text: thaiChars, conf: finalConf };
       }
 
       async function readPrefixGlyphGroup(glyphs, cleanMask, probeW) {
@@ -2427,13 +2447,6 @@
           const g0Grid = sampleGlyph24x32(g0, cleanMask, probeW);
           const subGlyphs = glyphs.slice(1);
 
-          if (isSoSua24x32(g0Grid)) {
-            const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
-            if (thai2Res.text.length === 2) {
-              return { text: `ส${thai2Res.text}`, conf: Math.max(86, thai2Res.conf) };
-            }
-          }
-
           if (isDigitOne24x32(g0Grid, aspect0)) {
             const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
             if (thai2Res.text.length === 2) {
@@ -2441,17 +2454,37 @@
             }
           }
 
-          // กลุ่มนำหน้า 3 หลักที่ไม่ใช่ "ส" จะขึ้นต้นด้วยเลข 1-9 เสมอ (เช่น 5กข)
-          const [single, thai2Res] = await Promise.all([
-            recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
-            readThaiWordGroup(subGlyphs, cleanMask, probeW)
-          ]);
-          const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
-          if (leadDigit && thai2Res.text.length === 2) {
-            return {
-              text: `${leadDigit}${thai2Res.text}`,
-              conf: (single.conf + thai2Res.conf) / 2
-            };
+          // กลุ่มนำหน้า 3 หลักสามารถขึ้นต้นด้วยพยัญชนะไทย (เช่น สยท) หรือตัวเลข 1-9 (เช่น 5กข)
+          const thaSingle = await recognizeSingleThaiGlyphFast(g0, cleanMask, probeW);
+          const digSingle = await recognizeSingleDigitGlyphFast(g0, cleanMask, probeW);
+          const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
+
+          if (thai2Res.text.length === 2) {
+            const isThaiLead =
+              isSoSua24x32(g0Grid) ||
+              (thaSingle.ch === "ส" && thaSingle.conf >= 62) ||
+              (Boolean(thaSingle.ch) && aspect0 >= 0.65 && thaSingle.conf >= digSingle.conf - 6);
+
+            if (isThaiLead) {
+              const leadCh = disambiguateThaiPlateConsonants(
+                thaSingle.ch || "ส",
+                [g0],
+                cleanMask,
+                probeW
+              );
+              return {
+                text: `${leadCh}${thai2Res.text}`,
+                conf: (Math.max(80, thaSingle.conf) + thai2Res.conf) / 2
+              };
+            }
+
+            const leadDigit = digSingle.digit && digSingle.digit !== "0" ? digSingle.digit : "";
+            if (leadDigit) {
+              return {
+                text: `${leadDigit}${thai2Res.text}`,
+                conf: (digSingle.conf + thai2Res.conf) / 2
+              };
+            }
           }
         }
 
@@ -2555,7 +2588,6 @@
           el.bwGlyphInfo.hidden = false;
           el.bwGlyphInfo.textContent = `${hasYoloBox ? "YOLO+" : ""}ขาวดำ: ${mainGlyphs.length} หลัก (1 แถว)`;
 
-          // รองรับทะเบียนรถบรรทุก 6 หลักทั้งป้ายเหลืองและป้ายขาว (เช่น 32-0394, 70-1234) แม้ขีดกลางจะเลือนหาย
           const is6DigitTruckPattern = mainGlyphs.length === 6 && (
             isLemonYellow ||
             extracted.hasCenterDash ||
@@ -2822,15 +2854,21 @@
           const res = await fetch(`${state.webhookUrl}?t=${Date.now()}`);
           const data = await res.json();
           if (data?.status === "success" && Array.isArray(data.records)) {
-            const remoteRows = data.records.map((r, idx) => ({
-              id: `sheet_${r.rowNumber || idx}_${r.timestamp}_${r.plate}`,
-              rowNumber: r.rowNumber,
-              timestamp: String(r.timestamp || ""),
-              plate: String(r.plate || ""),
-              confidence: parseFloat(String(r.confidence || "90").replace("%", "")) || 90,
-              source: String(r.source || "Google Sheet"),
-              syncStatus: "synced"
-            }));
+            const remoteRows = data.records.map((r, idx) => {
+              const plateStr = String(r.plate || "");
+              const srcStr = String(r.source || "Google Sheet");
+              const parsedCat = extractCategoryFromSource(srcStr) || classifyThaiPlateType(plateStr);
+              return {
+                id: `sheet_${r.rowNumber || idx}_${r.timestamp}_${plateStr}`,
+                rowNumber: r.rowNumber,
+                timestamp: String(r.timestamp || ""),
+                plate: plateStr,
+                category: parsedCat,
+                confidence: parseFloat(String(r.confidence || "90").replace("%", "")) || 90,
+                source: srcStr,
+                syncStatus: "synced"
+              };
+            });
 
             const remoteSignatures = new Set(remoteRows.map((r) => `${r.timestamp}|${r.plate}`));
             const unsyncedLocal = state.logs.filter((l) => {
@@ -3120,7 +3158,7 @@
           if (nowMs - lastMs < state.cooldownSec * 1000) return;
         }
         state.recentPlates.set(plate, nowMs);
-        const category = plateCategory || classifyThaiPlateType(plate);
+        const category = plateCategory || extractCategoryFromSource(sourceLabel) || classifyThaiPlateType(plate);
 
         const rec = {
           id: `${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
@@ -3151,7 +3189,7 @@
           el.latestPlateBadge.className = "thai-plate-mini";
           el.latestPlateBadge.textContent = state.logs[0].plate;
           el.latestPlateType.hidden = false;
-          el.latestPlateType.textContent = state.logs[0].category || classifyThaiPlateType(state.logs[0].plate);
+          el.latestPlateType.textContent = state.logs[0].category || extractCategoryFromSource(state.logs[0].source) || classifyThaiPlateType(state.logs[0].plate);
           el.oledSummary.textContent = `ตรวจพบแล้ว ${total} คัน • ล่าสุด: ${state.logs[0].plate}`;
         } else {
           el.latestPlateBadge.className = "thai-plate-mini is-empty";
@@ -3178,7 +3216,7 @@
         items.forEach((it) => {
           const badgeClass = it.syncStatus === "synced" ? "tag-synced" : (it.syncStatus === "error" ? "tag-err" : "tag-local");
           const badgeText = it.syncStatus === "synced" ? "Sheets LIVE" : (it.syncStatus === "error" ? "รอส่งซ้ำ" : "ในเครื่อง");
-          const catLabel = it.category || classifyThaiPlateType(it.plate);
+          const catLabel = it.category || extractCategoryFromSource(it.source) || classifyThaiPlateType(it.plate);
           const card = document.createElement("article");
           card.className = "log-card";
           card.innerHTML = `
