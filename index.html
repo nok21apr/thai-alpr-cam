@@ -26,7 +26,6 @@
       --raw-slate-200: #e2e8f0;
       --raw-slate-100: #f4f6f8;
       --raw-teal-400: #2dd4bf;
-      --raw-teal-500: #14b8a6;
       --raw-amber-400: #fbbf24;
       --raw-rose-400: #fb7185;
       --raw-emerald-400: #34d399;
@@ -62,7 +61,6 @@
       --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    /* Enforce [hidden] over flex/grid containers */
     [hidden] {
       display: none !important;
     }
@@ -98,7 +96,6 @@
       outline-offset: 2px;
     }
 
-    /* Header */
     .app-header {
       position: sticky;
       top: 0;
@@ -202,7 +199,6 @@
       transform: scale(0.96);
     }
 
-    /* Main Workspace */
     .main-wrap {
       max-width: 980px;
       margin: 0 auto;
@@ -244,7 +240,6 @@
       color: var(--ui-text-main);
     }
 
-    /* Segmented Mode Switch */
     .mode-switch {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -280,7 +275,6 @@
       font-weight: 700;
     }
 
-    /* Viewport Stage */
     .stage-box {
       position: relative;
       width: 100%;
@@ -334,7 +328,6 @@
       color: var(--ui-text-sub);
     }
 
-    /* Controls */
     .controls-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -395,7 +388,6 @@
       border-color: rgba(244, 63, 94, 0.35);
     }
 
-    /* Detection Result & Preprocessing Strip */
     .result-panel {
       margin-top: 12px;
       background: var(--input-bg);
@@ -491,7 +483,6 @@
       object-fit: contain;
     }
 
-    /* Quick Manual Correction / Save Bar */
     .verify-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -548,7 +539,6 @@
       padding: 3px 8px;
     }
 
-    /* Log List */
     .log-toolbar {
       display: flex;
       align-items: center;
@@ -640,7 +630,6 @@
       border-radius: var(--radius-md);
     }
 
-    /* Modals */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -782,7 +771,7 @@
         </div>
       </div>
 
-      <!-- Camera Controls (Only shown in Camera tab) -->
+      <!-- Camera Controls -->
       <div class="controls-row three-col" id="cameraControls">
         <button type="button" class="btn btn-primary" id="btnToggleCamera">เปิดกล้องสแกน</button>
         <button type="button" class="btn btn-secondary" id="btnCaptureNow" disabled>จับภาพทันที</button>
@@ -793,7 +782,7 @@
         </button>
       </div>
 
-      <!-- Photo Upload Controls (Only shown in Photo tab) -->
+      <!-- Photo Upload Controls -->
       <div class="controls-row" id="photoControls" hidden>
         <input type="file" id="filePicker" accept="image/*" hidden />
         <button type="button" class="btn btn-primary" id="btnChoosePhoto">เลือกรูปถ่ายรถ</button>
@@ -815,7 +804,7 @@
               <canvas id="cropRawCanvas" class="crop-thumb" width="160" height="60"></canvas>
             </div>
             <div class="crop-thumb-wrap">
-              <span class="crop-thumb-label">CLAHE 8×8 + ขาวดำ</span>
+              <span class="crop-thumb-label">ตัวกรองหมึกดำเข้ม</span>
               <canvas id="cropBinaryCanvas" class="crop-thumb" width="160" height="60"></canvas>
             </div>
           </div>
@@ -835,7 +824,7 @@
                 type="text"
                 id="manualPlateInput"
                 class="text-input"
-                placeholder="เช่น สยท 222, ฆษ 8822, 32-0394"
+                placeholder="เช่น 1กธ 9586, ฆษ 8822, 32-0394"
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
@@ -848,7 +837,7 @@
                 id="manualProvinceInput"
                 class="text-input"
                 list="thaiProvincesList"
-                placeholder="เช่น กรุงเทพมหานคร, ชลบุรี"
+                placeholder="เช่น กรุงเทพมหานคร, ปัตตานี"
                 autocomplete="off"
               />
               <datalist id="thaiProvincesList"></datalist>
@@ -983,14 +972,13 @@
 
       const YOLO_MODEL_URLS = [
         './best.onnx',
-        'https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx',
-        'https://github.com/nok21apr/thai-alpr-cam/raw/refs/heads/main/best.onnx'
+        'https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx'
       ];
 
       const STORAGE_KEYS = {
-        SETTINGS: 'thai_alpr_settings_v5',
-        LOGS: 'thai_alpr_logs_v5',
-        QUEUE: 'thai_alpr_sync_queue_v5'
+        SETTINGS: 'thai_alpr_settings_v6',
+        LOGS: 'thai_alpr_logs_v6',
+        QUEUE: 'thai_alpr_sync_queue_v6'
       };
 
       const THAI_PROVINCES = [
@@ -1174,6 +1162,19 @@
           .join('');
       }
 
+      function resetDetectionDisplay(statusLabel = 'กำลังวิเคราะห์...') {
+        state.lastDetection = null;
+        el.manualPlateInput.value = '';
+        el.manualProvinceInput.value = '';
+        el.detectedPlateText.textContent = '— —';
+        el.detectedProvinceText.textContent = 'จังหวัด: —';
+        el.detectedPlateType.textContent = statusLabel;
+        el.plateBadgeBox.className = 'plate-badge-box';
+        el.metaConfidence.textContent = 'ความมั่นใจ: —';
+        el.metaDetector.textContent = 'ตัวตรวจจับ: —';
+        el.metaLatency.textContent = 'เวลา: —';
+      }
+
       /* ========================================================================
          4. PWA MANIFEST & INSTALL HANDLER
          ======================================================================== */
@@ -1262,7 +1263,6 @@
               break;
             } catch (err) {
               state.ortLastError = String(err.message || err);
-              console.warn('ONNX load failed for:', url, err);
             }
           }
         }
@@ -1271,7 +1271,7 @@
           if (window.Tesseract) {
             const worker = await Tesseract.createWorker('tha+eng', 1, { logger: () => {} });
             await worker.setParameters({
-              tessedit_pageseg_mode: '6',
+              tessedit_pageseg_mode: '11',
               preserve_interword_spaces: '0'
             });
             state.tesseractWorker = worker;
@@ -1351,7 +1351,6 @@
         const CONF_THRESHOLD = 0.25;
 
         const pushCandidate = (rawCx, rawCy, rawBw, rawBh, conf, isCornerFormat = false) => {
-          // Support both normalized [0..1] and pixel [0..640] coordinates automatically
           const isNormalized = Math.max(Math.abs(rawBw), Math.abs(rawBh), Math.abs(rawCx)) <= 1.5;
           const mult = isNormalized ? INPUT_SIZE : 1;
 
@@ -1417,7 +1416,6 @@
         }
 
         return nonMaxSuppression(candidates, 0.45).map((box) => {
-          // Generous padding so top/bottom lines (สยท / 222) and outer letters (ฆ, 5) stay intact
           const padW = box.w * 0.08;
           const padH = box.h * 0.10;
           const x = Math.max(0, Math.round(box.x - padW));
@@ -1454,11 +1452,6 @@
         return union > 0 ? inter / union : 0;
       }
 
-      /**
-       * Whole-Plate Rectangular Contour Fallback:
-       * Finds the full bright/reflective license plate body (including 2-3 line square plates)
-       * instead of cropping a single inner line like the province name.
-       */
       function detectWholePlateContourFallback(sourceEl, srcW, srcH) {
         const workW = 240;
         const scale = workW / srcW;
@@ -1490,7 +1483,7 @@
             const start = y * workW + x;
             if (lum[start] < brightThresh || visited[start]) continue;
 
-            let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+            let minX = x, maxX = x, minY = y, maxY = y;
             const stack = [start];
             visited[start] = 1;
 
@@ -1498,7 +1491,6 @@
               const curr = stack.pop();
               const cy = Math.floor(curr / workW);
               const cx = curr - cy * workW;
-              area++;
               if (cx < minX) minX = cx;
               if (cx > maxX) maxX = cx;
               if (cy < minY) minY = cy;
@@ -1519,7 +1511,6 @@
             const bw = maxX - minX + 1;
             const bh = maxY - minY + 1;
             const ratio = bw / Math.max(1, bh);
-            // Thai plates are either ~1.15-1.55 (motorcycle/square 3-line) or ~1.8-2.6 (car/truck)
             if (bw >= workW * 0.25 && bh >= workH * 0.14 && ratio >= 1.0 && ratio <= 3.2) {
               const centerDist = Math.hypot((minX + bw / 2) - workW / 2, (minY + bh / 2) - workH / 2) / workW;
               const score = (bw * bh) * (1.2 - centerDist);
@@ -1539,7 +1530,6 @@
 
         if (bestPlate) return [bestPlate];
 
-        // Safe full-frame centered fallback for close-up plate photos
         return [{
           x: Math.round(srcW * 0.06),
           y: Math.round(srcH * 0.06),
@@ -1550,13 +1540,12 @@
       }
 
       /* ========================================================================
-         7. 8x8 CLAHE + DUAL-PASS PREPROCESSING (GRAYSCALE & OTSU BINARY)
+         7. 8x8 CLAHE + DEEP-INK GRAPHIC PLATE FILTER
          ======================================================================== */
       function preprocessPlateCrop(rawCanvas) {
-        // Upscale generously so both large letters (สยท) and small province text (กรุงเทพมหานคร) are crisp
-        const targetW = 480;
+        const targetW = 520;
         const aspect = rawCanvas.height / Math.max(1, rawCanvas.width);
-        const targetH = Math.max(130, Math.min(420, Math.round(targetW * aspect)));
+        const targetH = Math.max(140, Math.min(460, Math.round(targetW * aspect)));
 
         const grayCanvas = document.createElement('canvas');
         grayCanvas.width = targetW;
@@ -1568,21 +1557,19 @@
         const data = imgData.data;
         const total = targetW * targetH;
 
-        const gray = new Uint8Array(total);
+        const rawGray = new Uint8Array(total);
         let redDominantCount = 0;
         for (let i = 0; i < total; i++) {
           const p = i * 4;
           const r = data[p], g = data[p + 1], b = data[p + 2];
-          gray[i] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+          rawGray[i] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
           if (r > 135 && r > g * 1.45 && r > b * 1.45) redDominantCount++;
         }
         const isRedPlate = (redDominantCount / total) > 0.28;
 
-        // 1. 8x8 Tile CLAHE + Gentle Unsharp Mask
-        const claheGray = applyClahe8x8(gray, targetW, targetH, 2.2);
+        const claheGray = applyClahe8x8(rawGray, targetW, targetH, 2.2);
         const sharpGray = applyUnsharpMask(claheGray, targetW, targetH, 0.4);
 
-        // Save enhanced grayscale canvas (best for Tesseract LSTM on embossed multi-line plates)
         for (let i = 0; i < total; i++) {
           const p = i * 4;
           const v = sharpGray[i];
@@ -1593,28 +1580,27 @@
         }
         gctx.putImageData(imgData, 0, 0);
 
-        // 2. Otsu Binarization canvas (for preview & glyph structural verification)
-        const binCanvas = document.createElement('canvas');
-        binCanvas.width = targetW;
-        binCanvas.height = targetH;
-        const bctx = binCanvas.getContext('2d');
-        const binImg = bctx.createImageData(targetW, targetH);
-        const otsuT = computeOtsuThreshold(sharpGray);
-        const binary = new Uint8Array(total);
+        // Deep-Ink Binary Canvas: Keeps ONLY jet-black embossed letters, stripping colored graphic backgrounds (ป้ายประมูล)
+        const deepInkCanvas = document.createElement('canvas');
+        deepInkCanvas.width = targetW;
+        deepInkCanvas.height = targetH;
+        const dctx = deepInkCanvas.getContext('2d');
+        const deepImg = dctx.createImageData(targetW, targetH);
+        const otsuRaw = computeOtsuThreshold(rawGray);
+        const deepThresh = Math.max(72, Math.min(118, Math.round(otsuRaw * 0.78)));
 
         for (let i = 0; i < total; i++) {
-          const isInk = sharpGray[i] < otsuT * 0.96;
-          binary[i] = isInk ? 1 : 0;
+          const isInk = rawGray[i] < deepThresh;
           const p = i * 4;
-          const val = isInk ? 15 : 248;
-          binImg.data[p] = val;
-          binImg.data[p + 1] = val;
-          binImg.data[p + 2] = val;
-          binImg.data[p + 3] = 255;
+          const val = isInk ? 10 : 250;
+          deepImg.data[p] = val;
+          deepImg.data[p + 1] = val;
+          deepImg.data[p + 2] = val;
+          deepImg.data[p + 3] = 255;
         }
-        bctx.putImageData(binImg, 0, 0);
+        dctx.putImageData(deepImg, 0, 0);
 
-        return { grayCanvas, binCanvas, binary, width: targetW, height: targetH, isRedPlate };
+        return { grayCanvas, deepInkCanvas, width: targetW, height: targetH, isRedPlate };
       }
 
       function applyClahe8x8(gray, w, h, clipLimit) {
@@ -1707,8 +1693,107 @@
       }
 
       /* ========================================================================
-         8. 77 PROVINCES MATCHER + MULTI-LINE THAI PLATE PARSER
+         8. ZONE-SLICED MULTI-PASS OCR + 77 PROVINCES PARSER
          ======================================================================== */
+      function sliceHorizontalBand(srcCanvas, yStartRatio, yEndRatio) {
+        const w = srcCanvas.width;
+        const y0 = Math.max(0, Math.floor(srcCanvas.height * yStartRatio));
+        const y1 = Math.min(srcCanvas.height, Math.ceil(srcCanvas.height * yEndRatio));
+        const h = Math.max(24, y1 - y0);
+
+        const pad = 18;
+        const band = document.createElement('canvas');
+        band.width = w + pad * 2;
+        band.height = h + pad * 2;
+        const ctx = band.getContext('2d');
+        ctx.fillStyle = '#fafafa';
+        ctx.fillRect(0, 0, band.width, band.height);
+        ctx.drawImage(srcCanvas, 0, y0, w, h, pad, pad, w, h);
+        return band;
+      }
+
+      async function recognizeWithPsm(canvas, psm) {
+        await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: String(psm) });
+        const res = await state.tesseractWorker.recognize(canvas);
+        return {
+          text: res?.data?.text || '',
+          conf: Number(res?.data?.confidence || 0)
+        };
+      }
+
+      async function runAdaptiveThaiPlateOcr(cropPack) {
+        const { grayCanvas, deepInkCanvas, width, height, isRedPlate } = cropPack;
+
+        // Pass 1: Sparse Text (PSM 11) on CLAHE Grayscale
+        const p1 = await recognizeWithPsm(grayCanvas, '11');
+        let bestParsed = parseAndClassifyThaiPlate(p1.text, isRedPlate);
+        let bestOcrConf = p1.text.trim() ? p1.conf : 0;
+        if (bestParsed.valid && bestParsed.province) {
+          return { parsed: bestParsed, ocrConf: bestOcrConf };
+        }
+
+        // Pass 2: Deep-Ink Binary (strips purple/gold graphic backgrounds on auction plates like ฆษ 8822)
+        const p2 = await recognizeWithPsm(deepInkCanvas, '11');
+        const parsed2 = parseAndClassifyThaiPlate(p2.text, isRedPlate);
+        if (parsed2.valid && (!bestParsed.valid || (parsed2.province && !bestParsed.province))) {
+          bestParsed = parsed2;
+          bestOcrConf = p2.text.trim() ? p2.conf : bestOcrConf;
+        }
+        if (bestParsed.valid && bestParsed.province) {
+          return { parsed: bestParsed, ocrConf: bestOcrConf };
+        }
+
+        // Pass 3: Zone-Sliced Horizontal Bands (fixes 3-line plates like 1กธ / ปัตตานี / 9586 where font sizes differ 3x)
+        const isSquareThreeLine = (height / Math.max(1, width)) >= 0.56;
+        let combinedBandText = '';
+        const bandConfs = [];
+
+        if (isSquareThreeLine) {
+          // 3-line plate: Top Prefix (1กธ), Middle Province (ปัตตานี), Bottom Digits (9586)
+          const topBand = sliceHorizontalBand(grayCanvas, 0.02, 0.38);
+          const midBand = sliceHorizontalBand(grayCanvas, 0.33, 0.67);
+          const botBand = sliceHorizontalBand(grayCanvas, 0.62, 0.98);
+
+          const [rTop, rMid, rBot] = await Promise.all([
+            recognizeWithPsm(topBand, '6'),
+            recognizeWithPsm(midBand, '6'),
+            recognizeWithPsm(botBand, '6')
+          ]);
+          combinedBandText = `${rTop.text}\n${rMid.text}\n${rBot.text}`;
+          if (rTop.text.trim()) bandConfs.push(rTop.conf);
+          if (rMid.text.trim()) bandConfs.push(rMid.conf);
+          if (rBot.text.trim()) bandConfs.push(rBot.conf);
+        } else {
+          // 2-line plate: Top Main Plate (ฆษ 8822), Bottom Province (กรุงเทพมหานคร)
+          const topDeep = sliceHorizontalBand(deepInkCanvas, 0.02, 0.68);
+          const botDeep = sliceHorizontalBand(deepInkCanvas, 0.62, 0.98);
+          const botGray = sliceHorizontalBand(grayCanvas, 0.62, 0.98);
+
+          const rTop = await recognizeWithPsm(topDeep, '6');
+          let rBot = await recognizeWithPsm(botDeep, '6');
+          if (!matchThaiProvince(rBot.text)) {
+            const rBotG = await recognizeWithPsm(botGray, '6');
+            if (matchThaiProvince(rBotG.text)) rBot = rBotG;
+          }
+          combinedBandText = `${rTop.text}\n${rBot.text}`;
+          if (rTop.text.trim()) bandConfs.push(rTop.conf);
+          if (rBot.text.trim()) bandConfs.push(rBot.conf);
+        }
+
+        const parsed3 = parseAndClassifyThaiPlate(combinedBandText, isRedPlate);
+        const avgBandConf = bandConfs.length ? bandConfs.reduce((a, b) => a + b, 0) / bandConfs.length : bestOcrConf;
+
+        if (parsed3.valid) {
+          if (!parsed3.province && bestParsed.province) parsed3.province = bestParsed.province;
+          return { parsed: parsed3, ocrConf: avgBandConf };
+        }
+
+        if (!bestParsed.province && parsed3.province) {
+          bestParsed.province = parsed3.province;
+        }
+        return { parsed: bestParsed, ocrConf: bestOcrConf };
+      }
+
       function levenshtein(a, b) {
         const m = a.length, n = b.length;
         const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
@@ -1727,7 +1812,6 @@
         const thaiOnly = String(lineText || '').replace(/[^ก-ฮะ-ูเ-์]/g, '');
         if (thaiOnly.length < 3) return null;
 
-        // Special high-frequency BKK variants (e.g., พมหานค, กรุงเทพ, กทม)
         if (/กรุงเทพ|มหานค|พมหานค|กทม/.test(thaiOnly)) {
           return 'กรุงเทพมหานคร';
         }
@@ -1767,21 +1851,22 @@
           const prov = matchThaiProvince(line);
           if (prov && !detectedProvince) {
             detectedProvince = prov;
-            continue; // Strip province line from plate number
+            continue;
           }
-          // Strip small serial numbers like "610349298" (7+ consecutive digits)
-          const withoutSerial = line.replace(/\b[0-9]{6,}\b/g, '');
-          const cleaned = withoutSerial.replace(/[^0-9ก-ฮ\-]/g, '');
+          // Strip serial numbers (6+ digits) and Transport Dept stamp (ขส / กส)
+          const withoutNoise = line
+            .replace(/[0-9]{6,}/g, '')
+            .replace(/(ขส|กส|ทบ)$/g, '');
+          const cleaned = withoutNoise.replace(/[^0-9ก-ฮ\-]/g, '');
           if (cleaned.length >= 1) {
             plateLines.push(cleaned);
           }
         }
 
-        // Combine remaining non-province lines (e.g., ["สยท", "222"] -> "สยท222")
         const joined = plateLines.join('');
 
         // 1. Commercial Truck / Bus with hyphen (e.g., 32-0394)
-        const truckHyphen = joined.match(/^([1-9][0-9])-([0-9]{4})/);
+        const truckHyphen = joined.match(/([1-9][0-9])-([0-9]{4})/);
         if (truckHyphen) {
           return {
             plate: `${truckHyphen[1]}-${truckHyphen[2]}`,
@@ -1792,7 +1877,6 @@
           };
         }
 
-        // 6-digit pure numeric truck plate where OCR missed hyphen (320394 -> 32-0394)
         const truckSix = joined.match(/^([1-9][0-9])([0-9]{4})$/);
         if (truckSix) {
           return {
@@ -1817,15 +1901,48 @@
         }
 
         const compact = joined.replace(/-/g, '');
-        const chars = Array.from(compact);
 
-        // 3. Modern prefix [1-9] + 2 Thai letters + 1-4 digits (e.g., 5กข2662, 1กธ9586)
+        // Direct Pattern Extractors (resilient against trailing stamp noise)
+        const mModern = compact.match(/([1-9][ก-ฮ]{2})([1-9][0-9]{0,3})/);
+        if (mModern) {
+          return {
+            plate: `${mModern[1]} ${mModern[2]}`,
+            province: detectedProvince,
+            category: 'รถยนต์ / จยย. หมวดใหม่ (รย.1 / รย.12)',
+            badgeClass: '',
+            valid: true
+          };
+        }
+
+        const mThree = compact.match(/([ก-ฮ]{3})([1-9][0-9]{0,3})/);
+        if (mThree) {
+          return {
+            plate: `${mThree[1]} ${mThree[2]}`,
+            province: detectedProvince,
+            category: 'รถกระบะ / จยย. 3 อักษร (รย.3 / รย.12)',
+            badgeClass: 'pickup',
+            valid: true
+          };
+        }
+
+        const mTwo = compact.match(/([ก-ฮ]{2})([1-9][0-9]{0,3})/);
+        if (mTwo) {
+          return {
+            plate: `${mTwo[1]} ${mTwo[2]}`,
+            province: detectedProvince,
+            category: isRedPlate ? 'ป้ายแดง' : 'รถยนต์ส่วนบุคคล / ป้ายประมูล (รย.1)',
+            badgeClass: isRedPlate ? 'red-plate' : '',
+            valid: true
+          };
+        }
+
+        // Positional Character Coercion Fallback (handles digit/consonant lookalikes)
+        const chars = Array.from(compact);
         if (chars.length >= 4 && chars.length <= 7 && /^[1-9ธรา]/.test(chars[0]) && isLikelyThaiSlot(chars[1]) && isLikelyThaiSlot(chars[2])) {
           const leadDigit = coerceToDigit(chars[0]);
           const c1 = coerceToThaiConsonant(chars[1]);
           const c2 = coerceToThaiConsonant(chars[2]);
           const tailDigits = chars.slice(3, 7).map(coerceToDigit).join('');
-
           if (/^[1-9]$/.test(leadDigit) && THAI_CONSONANTS.includes(c1) && THAI_CONSONANTS.includes(c2) && /^[1-9][0-9]{0,3}$/.test(tailDigits)) {
             return {
               plate: `${leadDigit}${c1}${c2} ${tailDigits}`,
@@ -1837,30 +1954,10 @@
           }
         }
 
-        // 4. 3 Thai letters + 1-4 digits (e.g., สยท 222)
-        if (chars.length >= 4 && chars.length <= 7 && isLikelyThaiSlot(chars[0]) && isLikelyThaiSlot(chars[1]) && isLikelyThaiSlot(chars[2])) {
-          const c1 = coerceToThaiConsonant(chars[0]);
-          const c2 = coerceToThaiConsonant(chars[1]);
-          const c3 = coerceToThaiConsonant(chars[2]);
-          const tailDigits = chars.slice(3, 7).map(coerceToDigit).join('');
-
-          if (THAI_CONSONANTS.includes(c1) && THAI_CONSONANTS.includes(c2) && THAI_CONSONANTS.includes(c3) && /^[1-9][0-9]{0,3}$/.test(tailDigits)) {
-            return {
-              plate: `${c1}${c2}${c3} ${tailDigits}`,
-              province: detectedProvince,
-              category: 'รถกระบะ / จยย. 3 อักษร (รย.3 / รย.12)',
-              badgeClass: 'pickup',
-              valid: true
-            };
-          }
-        }
-
-        // 5. Classic 2 Thai letters + 1-4 digits (e.g., ฆษ 8822)
         if (chars.length >= 3 && chars.length <= 6 && isLikelyThaiSlot(chars[0]) && isLikelyThaiSlot(chars[1])) {
           const c1 = coerceToThaiConsonant(chars[0]);
           const c2 = coerceToThaiConsonant(chars[1]);
           const tailDigits = chars.slice(2, 6).map(coerceToDigit).join('');
-
           if (THAI_CONSONANTS.includes(c1) && THAI_CONSONANTS.includes(c2) && /^[1-9][0-9]{0,3}$/.test(tailDigits)) {
             return {
               plate: `${c1}${c2} ${tailDigits}`,
@@ -1927,32 +2024,20 @@
           el.cropRawCanvas.height = bestBox.h;
           el.cropRawCanvas.getContext('2d').drawImage(rawCrop, 0, 0);
 
-          const { grayCanvas, binCanvas, width: pW, height: pH, isRedPlate } = preprocessPlateCrop(rawCrop);
-          el.cropBinaryCanvas.width = pW;
-          el.cropBinaryCanvas.height = pH;
-          el.cropBinaryCanvas.getContext('2d').drawImage(binCanvas, 0, 0);
+          const cropPack = preprocessPlateCrop(rawCrop);
+          el.cropBinaryCanvas.width = cropPack.width;
+          el.cropBinaryCanvas.height = cropPack.height;
+          el.cropBinaryCanvas.getContext('2d').drawImage(cropPack.deepInkCanvas, 0, 0);
 
           if (!state.tesseractWorker) {
             showToast('ระบบ OCR กำลังเตรียมพร้อม กรุณารอสักครู่');
             return;
           }
 
-          // Pass 1: Enhanced CLAHE Grayscale (preserves fine Thai curves & embossed letters)
-          const ocrGray = await state.tesseractWorker.recognize(grayCanvas);
-          let parsed = parseAndClassifyThaiPlate(ocrGray?.data?.text || '', isRedPlate);
-          let ocrConf = Number(ocrGray?.data?.confidence || 0);
-
-          // Pass 2: Fallback to Binary Otsu if Pass 1 did not match a valid Thai plate template
-          if (!parsed.valid) {
-            const ocrBin = await state.tesseractWorker.recognize(binCanvas);
-            const parsedBin = parseAndClassifyThaiPlate(ocrBin?.data?.text || '', isRedPlate);
-            if (parsedBin.valid || Number(ocrBin?.data?.confidence || 0) > ocrConf) {
-              parsed = parsedBin;
-              ocrConf = Number(ocrBin?.data?.confidence || 0);
-            }
-          }
-
-          const combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.4 + ocrConf * 0.6) * 10) / 10);
+          const { parsed, ocrConf } = await runAdaptiveThaiPlateOcr(cropPack);
+          const combinedConf = ocrConf > 0
+            ? Math.min(99.5, Math.round((bestBox.conf * 100 * 0.4 + ocrConf * 0.6) * 10) / 10)
+            : Math.round(bestBox.conf * 100);
           const elapsed = Math.round(performance.now() - t0);
 
           el.detectedPlateText.textContent = parsed.plate;
@@ -1966,7 +2051,7 @@
 
           if (parsed.valid) {
             el.manualPlateInput.value = parsed.plate;
-            if (parsed.province) el.manualProvinceInput.value = parsed.province;
+            el.manualProvinceInput.value = parsed.province || '';
 
             state.lastDetection = {
               plate: parsed.plate,
@@ -1984,8 +2069,9 @@
                 await recordPlateEntry(parsed.plate, parsed.province, parsed.category, combinedConf, 'กล้องสด (อัตโนมัติ)');
               }
             }
-          } else if (parsed.province && !el.manualProvinceInput.value) {
-            el.manualProvinceInput.value = parsed.province;
+          } else if (isManualTrigger) {
+            el.manualPlateInput.value = parsed.plate !== 'ไม่พบข้อความชัดเจน' ? parsed.plate : '';
+            el.manualProvinceInput.value = parsed.province || '';
           }
         } catch (err) {
           console.error('Frame analysis error:', err);
@@ -2105,7 +2191,7 @@
             if (state.cameraStream && !document.hidden) {
               analyzeFrame(el.cameraVideo, false);
             }
-          }, 1400);
+          }, 1500);
         } catch (err) {
           console.error('Camera start failed:', err);
           showToast('ไม่สามารถเปิดกล้องได้ โปรดตรวจสอบสิทธิ์การใช้กล้อง');
@@ -2154,6 +2240,9 @@
       function handlePhotoSelected(event) {
         const file = event.target.files && event.target.files[0];
         if (!file) return;
+
+        // Reset stale inputs from previous photo immediately
+        resetDetectionDisplay('กำลังวิเคราะห์รูปภาพใหม่...');
 
         if (state.activeObjectUrl) {
           URL.revokeObjectURL(state.activeObjectUrl);
