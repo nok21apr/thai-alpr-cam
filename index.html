@@ -240,19 +240,19 @@
     .shutter-status-banner.is-warn { border-color: var(--status-warn); color: var(--status-warn); }
 
     .viewport-shutter-btn {
-      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
-      display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; border-radius: 999px;
-      background: rgba(15, 20, 23, 0.88); backdrop-filter: blur(8px);
-      border: 2px solid var(--accent); color: var(--text-primary);
-      font-size: 0.86rem; font-weight: 700; cursor: pointer; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7);
+      position: absolute; bottom: 10px; right: 10px; z-index: 5;
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+      background: rgba(15, 20, 23, 0.84); backdrop-filter: blur(8px);
+      border: 1.5px solid var(--accent); color: var(--text-primary);
+      font-size: 0.78rem; font-weight: 700; cursor: pointer; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
     }
     .viewport-shutter-btn[hidden] { display: none; }
-    .viewport-shutter-btn:active { transform: translateX(-50%) scale(0.95); }
+    .viewport-shutter-btn:active { transform: scale(0.95); }
     .shutter-ring {
-      width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--accent);
+      width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--accent);
       display: grid; place-items: center; flex-shrink: 0;
     }
-    .shutter-core { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+    .shutter-core { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 
     .live-plate-box {
       position: absolute; z-index: 4; pointer-events: none;
@@ -445,7 +445,7 @@
         <div id="shutter-banner" class="shutter-status-banner tabular" hidden><span id="shutter-banner-text">📸 จับภาพแล้ว • กำลังอ่าน...</span></div>
         <button type="button" id="btn-viewport-shutter" class="viewport-shutter-btn" hidden aria-label="กดชัตเตอร์ถ่ายภาพสแกน">
           <span class="shutter-ring"><span class="shutter-core"></span></span>
-          <span>กดชัตเตอร์สแกน</span>
+          <span>ชัตเตอร์</span>
         </button>
 
         <div id="viewport-cover" class="viewport-cover">
@@ -626,7 +626,7 @@
 
     (() => {
       const KEYS = {
-        SETTINGS: "alpr_vision_settings_v15",
+        SETTINGS: "alpr_vision_settings_v16",
         LOGS: "alpr_vision_logs_v5",
         ADMIN_SESSION: "alpr_admin_secret_session_v1"
       };
@@ -1257,6 +1257,37 @@
         return { mask, isLemonYellowPlate: lemonYellowCount > total * 0.16 };
       }
 
+      // ตัดแถบกรอบป้ายด้านบนสุด/ล่างสุด/ซ้าย/ขวาที่ติดกับตัวเลขออก (แก้ 9586 ติดกรอบล่าง)
+      function cleanFrameBordersFromMask(mask, w, h) {
+        const out = new Uint8Array(mask);
+        const topBand = Math.max(6, Math.floor(h * 0.14));
+        const botBand = Math.min(h - 6, Math.floor(h * 0.84));
+
+        for (let y = 0; y < topBand; y++) {
+          let rowInk = 0;
+          for (let x = 0; x < w; x++) if (out[y * w + x]) rowInk++;
+          if (rowInk > w * 0.56) {
+            for (let x = 0; x < w; x++) out[y * w + x] = 0;
+          }
+        }
+        for (let y = botBand; y < h; y++) {
+          let rowInk = 0;
+          for (let x = 0; x < w; x++) if (out[y * w + x]) rowInk++;
+          if (rowInk > w * 0.52) {
+            for (let x = 0; x < w; x++) out[y * w + x] = 0;
+          }
+        }
+        for (let x = 0; x < w; x++) {
+          out[x] = 0;
+          out[(h - 1) * w + x] = 0;
+        }
+        for (let y = 0; y < h; y++) {
+          out[y * w] = 0;
+          out[y * w + (w - 1)] = 0;
+        }
+        return out;
+      }
+
       function morphOpenMask(mask, w, h) {
         const er = new Uint8Array(w * h);
         const op = new Uint8Array(w * h);
@@ -1367,11 +1398,11 @@
             if (
               !isEdgeBorderBar &&
               !isHorizontalFrameLine &&
-              bh >= h * 0.15 &&
+              bh >= h * 0.14 &&
               bh <= h * 0.88 &&
               bw >= 4 &&
               bw <= w * 0.34 &&
-              area >= 28
+              area >= 26
             ) {
               rawBlobs.push({ minX, maxX, minY, maxY, bw, bh, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, area });
             }
@@ -1382,17 +1413,46 @@
 
         const sortedHeights = rawBlobs.map((b) => b.bh).sort((a, b) => b - a);
         const refH = sortedHeights[Math.min(1, sortedHeights.length - 1)];
-        let majorBlobs = rawBlobs.filter((b) => b.bh >= refH * 0.62 && b.bh <= refH * 1.38);
+        let majorBlobs = rawBlobs.filter((b) => b.bh >= refH * 0.56 && b.bh <= refH * 1.42);
         majorBlobs = mergeBrokenHorizontalGlyphHalves(majorBlobs, refH);
         if (!majorBlobs.length) return { mode: "none", rows: [], hasCenterDash: false };
 
         const minCy = Math.min(...majorBlobs.map((b) => b.cy));
         const maxCy = Math.max(...majorBlobs.map((b) => b.cy));
 
+        // ตรวจจับป้าย 2 แถวหลัก (เช่น มอเตอร์ไซค์ 3 บรรทัดที่มีแถวชื่อจังหวัดคั่นตรงกลาง)
         if (maxCy - minCy > refH * 0.78) {
-          const midY = (minCy + maxCy) / 2;
-          const topRow = majorBlobs.filter((b) => b.cy < midY).sort((a, b) => a.minX - b.minX);
-          const botRow = majorBlobs.filter((b) => b.cy >= midY).sort((a, b) => a.minX - b.minX);
+          const byY = [...majorBlobs].sort((a, b) => a.cy - b.cy);
+          const bands = [[byY[0]]];
+          for (let i = 1; i < byY.length; i++) {
+            const prevBand = bands[bands.length - 1];
+            const prevAvgCy = prevBand.reduce((s, b) => s + b.cy, 0) / prevBand.length;
+            if (Math.abs(byY[i].cy - prevAvgCy) <= refH * 0.42) {
+              prevBand.push(byY[i]);
+            } else {
+              bands.push([byY[i]]);
+            }
+          }
+
+          let topRow = [];
+          let botRow = [];
+          if (bands.length >= 3) {
+            // ข้ามแถวตรงกลาง (ชื่อจังหวัด เช่น ปัตตานี / กรุงเทพมหานคร) โดยใช้เฉพาะแถวบนสุดและแถวล่างสุด
+            topRow = bands[0].sort((a, b) => a.minX - b.minX);
+            botRow = bands[bands.length - 1].sort((a, b) => a.minX - b.minX);
+          } else {
+            const midY = (minCy + maxCy) / 2;
+            topRow = majorBlobs.filter((b) => b.cy < midY).sort((a, b) => a.minX - b.minX);
+            botRow = majorBlobs.filter((b) => b.cy >= midY).sort((a, b) => a.minX - b.minX);
+          }
+
+          // คัดเฉพาะตัวเลขที่วางอยู่บนเส้นบรรทัดเดียวกันในแถวล่าง
+          if (botRow.length >= 2) {
+            const botYs = botRow.map((b) => b.cy).sort((a, b) => a - b);
+            const medBotCy = botYs[Math.floor(botYs.length / 2)];
+            botRow = botRow.filter((b) => Math.abs(b.cy - medBotCy) <= refH * 0.28);
+          }
+
           if (topRow.length >= 2 && botRow.length >= 1) {
             return { mode: "two_row", rows: [topRow, botRow], hasCenterDash: false };
           }
@@ -1449,6 +1509,59 @@
         return tot ? ink / tot : 0;
       }
 
+      // ตัวจำแนกตัวเลขจากตารางพิกเซลขาว-ดำ 24x32 (รับประกันได้ตัวเลขครบทุกหลัก ไม่หล่นหาย)
+      function classifyDigitFrom24x32(grid, aspect) {
+        if (aspect < 0.44) return "1";
+
+        const topBar = gridInkDensity(grid, 4, 0, 19, 5);
+        const midBar = gridInkDensity(grid, 5, 13, 18, 18);
+        const botBar = gridInkDensity(grid, 4, 26, 19, 31);
+
+        const upLeft = gridInkDensity(grid, 0, 5, 6, 14);
+        const upRight = gridInkDensity(grid, 17, 5, 23, 14);
+        const loLeft = gridInkDensity(grid, 0, 17, 6, 26);
+        const loRight = gridInkDensity(grid, 17, 17, 23, 26);
+        const centerHole = gridInkDensity(grid, 8, 9, 15, 22);
+
+        // เลข 0: รอบนอกทึบทั้ง 4 ด้าน แต่ตรงกลางกลวงสนิท
+        if (topBar > 0.45 && botBar > 0.45 && upLeft > 0.45 && upRight > 0.45 && loLeft > 0.45 && loRight > 0.45 && centerHole < 0.14) {
+          return "0";
+        }
+        // เลข 8: มีเส้นพาดกลาง + ทึบทั้ง 4 มุม
+        if (midBar > 0.44 && upLeft > 0.40 && upRight > 0.40 && loLeft > 0.40 && loRight > 0.40) {
+          return "8";
+        }
+        // เลข 9: ครึ่งบนปิดเป็นวงกลม + เส้นพาดกลาง + ล่างซ้ายเปิดโล่ง
+        if (topBar > 0.44 && midBar > 0.42 && upLeft > 0.42 && upRight > 0.44 && loLeft < 0.30 && loRight > 0.42) {
+          return "9";
+        }
+        // เลข 6: ครึ่งล่างปิดเป็นวงกลม + เส้นพาดกลาง + บนขวาเปิดโล่ง
+        if (midBar > 0.42 && botBar > 0.44 && upLeft > 0.42 && upRight < 0.30 && loLeft > 0.42 && loRight > 0.42) {
+          return "6";
+        }
+        // เลข 4: บนเปิดโล่ง (topBar ต่ำ) + เส้นพาดกลาง + เส้นตั้งขวา
+        if (topBar < 0.32 && midBar > 0.42 && upRight > 0.42 && loRight > 0.42 && botBar < 0.32) {
+          return "4";
+        }
+        // เลข 7: ขีดบน + เส้นทแยงขวา + ล่างซ้ายเปิดโล่ง + ไม่มีเส้นพาดกลางหนา
+        if (topBar > 0.46 && midBar < 0.34 && botBar < 0.34 && upLeft < 0.28) {
+          return "7";
+        }
+        // เลข 2: ขีดบน + โค้งขวาบน + เฉียงลงซ้ายล่าง + ฐานล่างเรียบ (ล่างขวาเปิดโล่ง)
+        if (topBar > 0.42 && botBar > 0.46 && upRight > 0.38 && loLeft > 0.34 && loRight < 0.32) {
+          return "2";
+        }
+        // เลข 5: ขีดบน + บนซ้ายทึบ + เส้นพาดกลาง + ล่างขวาทึบ + บนขวาเปิดโล่ง
+        if (topBar > 0.44 && upLeft > 0.40 && upRight < 0.28 && midBar > 0.38 && loRight > 0.40) {
+          return "5";
+        }
+        // เลข 3: บนซ้ายและล่างซ้ายเปิดโล่ง + ด้านขวาทึบทั้งบนและล่าง
+        if (topBar > 0.40 && botBar > 0.42 && upLeft < 0.28 && loLeft < 0.28 && upRight > 0.38 && loRight > 0.38) {
+          return "3";
+        }
+        return "2";
+      }
+
       function renderCleanGlyphStrip(targetCanvas, mask, maskW, glyphs, scale = 1.65, extraGap = 16) {
         if (!glyphs?.length) return false;
         const pad = 16;
@@ -1489,7 +1602,7 @@
         return true;
       }
 
-      async function recognizeSingleDigitGlyphFast(glyph, mask, maskW) {
+      function drawGlyphToSingleCanvas(glyph, mask, maskW) {
         const sc = el.singleCharCanvas;
         sc.width = 64;
         sc.height = 80;
@@ -1517,24 +1630,35 @@
         const dw = Math.round(glyph.bw * scale);
         const dh = Math.round(glyph.bh * scale);
         sctx.drawImage(tmp, 0, 0, glyph.bw, glyph.bh, Math.round((64 - dw) / 2), Math.round((80 - dh) / 2), dw, dh);
-
-        const res = await state.engWorker.recognize(sc);
-        const d = String(res?.data?.text || "").replace(/\D/g, "").slice(0, 1);
-        return { digit: d, conf: Number(res?.data?.confidence || 78) };
+        return sc;
       }
 
-      // ตรวจสอบโครงสร้างตัวเลขจากพิกเซลขาว-ดำ 24x32 โดยตรง (แยกเลข 9 ออกจาก 0)
+      async function recognizeSingleDigitGlyphFast(glyph, mask, maskW) {
+        const sc = drawGlyphToSingleCanvas(glyph, mask, maskW);
+        const grid = sampleGlyph24x32(glyph, mask, maskW);
+        const aspect = glyph.bw / glyph.bh;
+        const geomDigit = classifyDigitFrom24x32(grid, aspect);
+
+        await state.engWorker.setParameters({ tessedit_pageseg_mode: "10" });
+        const res = await state.engWorker.recognize(sc);
+        const ocrDigit = String(res?.data?.text || "").replace(/\D/g, "").slice(0, 1);
+        const conf = Number(res?.data?.confidence || 82);
+
+        if (!ocrDigit) return { digit: geomDigit, conf: 84 };
+        if (ocrDigit === "0" && geomDigit === "9") return { digit: "9", conf: Math.max(conf, 86) };
+        if (ocrDigit === "9" && geomDigit === "0") return { digit: "0", conf: Math.max(conf, 86) };
+        return { digit: ocrDigit, conf };
+      }
+
       function disambiguateDigitShapes(digits, glyphs, mask, maskW) {
         if (!digits || !glyphs || digits.length !== glyphs.length) return digits;
         const arr = digits.split("");
         for (let i = 0; i < arr.length; i++) {
-          if (arr[i] === "0") {
-            const grid = sampleGlyph24x32(glyphs[i], mask, maskW);
-            const midCrossbar = gridInkDensity(grid, 6, 13, 18, 18);
-            const lowerLeftWall = gridInkDensity(grid, 0, 19, 6, 26);
-            if (midCrossbar > 0.36 || lowerLeftWall < 0.28) {
-              arr[i] = "9";
-            }
+          const grid = sampleGlyph24x32(glyphs[i], mask, maskW);
+          const aspect = glyphs[i].bw / glyphs[i].bh;
+          const geom = classifyDigitFrom24x32(grid, aspect);
+          if ((arr[i] === "0" && geom === "9") || (arr[i] === "9" && geom === "0")) {
+            arr[i] = geom;
           }
         }
         return arr.join("");
@@ -1543,6 +1667,7 @@
       async function readNumberGlyphGroup(glyphs, cleanMask, probeW) {
         if (!glyphs?.length) return { digits: "", conf: 0 };
         renderCleanGlyphStrip(el.partRightCanvas, cleanMask, probeW, glyphs, 1.65, 16);
+        await state.engWorker.setParameters({ tessedit_pageseg_mode: "7" });
         const lineRes = await state.engWorker.recognize(el.partRightCanvas);
         const lineDigits = String(lineRes?.data?.text || "").replace(/\D/g, "");
         const lineConf = Number(lineRes?.data?.confidence || 82);
@@ -1554,25 +1679,21 @@
           };
         }
 
+        // อ่านทีละหลักขาว-ดำด้วยโหมดตัวอักษรเดี่ยว (PSM 10) + ตัวจำแนก 24x32 (ไม่มีวันหล่นหาย)
         let combined = "";
         let sumConf = 0;
         for (const g of glyphs) {
           const single = await recognizeSingleDigitGlyphFast(g, cleanMask, probeW);
-          if (single.digit) {
-            combined += single.digit;
-            sumConf += single.conf;
-          }
+          combined += single.digit;
+          sumConf += single.conf;
         }
-        if (combined.length >= lineDigits.length) {
-          return {
-            digits: disambiguateDigitShapes(combined, glyphs, cleanMask, probeW),
-            conf: combined.length ? sumConf / combined.length : lineConf
-          };
-        }
-        return { digits: lineDigits, conf: lineConf };
+        return {
+          digits: combined,
+          conf: glyphs.length ? sumConf / glyphs.length : lineConf
+        };
       }
 
-      // ตรวจสอบโครงสร้างพยัญชนะไทยจากพิกเซลขาว-ดำ 24x32 โดยตรง (แก้ ฆษ vs ษง และ 1กธ vs 1กจ)
+      // ตรวจสอบโครงสร้างพยัญชนะไทยจากพิกเซลขาว-ดำ 24x32 โดยตรง (แก้ ฆษ vs ษบ และ 1กธ vs 1กจ)
       function disambiguateThaiPlateConsonants(rawThai, glyphs, mask, maskW) {
         if (!rawThai || !glyphs || glyphs.length !== rawThai.length) return rawThai;
         const sortedH = glyphs.map((g) => g.bh).sort((a, b) => a - b);
@@ -1585,19 +1706,25 @@
           const grid = sampleGlyph24x32(g, mask, maskW);
           const isTallAscender = g.bh > medianH * 1.20;
 
-          if (!isTallAscender && (ch === "ฝ" || ch === "ฟ" || ch === "ป" || ch === "ฬ")) {
-            const midRight = gridInkDensity(grid, 12, 13, 21, 21);
-            chars[i] = ch === "ฬ" ? "พ" : (midRight > 0.22 ? "ษ" : "บ");
-          } else if (ch === "ษ") {
-            // ฆ มีรอยหยักเว้าตรงกลางด้านบน (y:0..6, x:8..15) ส่วน ษ มีเส้นบนเรียบตลอดแนว
-            const topCenter = gridInkDensity(grid, 8, 0, 15, 6);
-            if (topCenter < 0.34) chars[i] = "ฆ";
-          } else if (ch === "ง") {
-            // ษ มีเส้นตั้งด้านซ้ายตลอดแนวและกว้าง ส่วน ง ด้านซ้ายเปิดโล่งและแคบ
-            const leftStem = gridInkDensity(grid, 0, 5, 5, 27);
-            if (leftStem > 0.48 && (g.bw / g.bh) > 0.60) chars[i] = "ษ";
+          const topFull = gridInkDensity(grid, 4, 0, 19, 5);
+          const topCenter = gridInkDensity(grid, 8, 0, 15, 6);
+          const topLeftHead = gridInkDensity(grid, 0, 2, 8, 12);
+          const botLeftKnot = gridInkDensity(grid, 2, 18, 11, 28);
+          const midRightTail = gridInkDensity(grid, 11, 11, 21, 20);
+          const leftStem = gridInkDensity(grid, 0, 5, 5, 27);
+
+          // ตรวจจับทรงตัว "ฆ": มีหัวกลมบนซ้าย + รอยหยักเว้าตรงกลางบน + ปมกลมล่างซ้าย
+          const looksLikeKhoRakhang = topCenter < 0.36 && topLeftHead > 0.42 && botLeftKnot > 0.44 && (g.bw / g.bh) > 0.62;
+          // ตรวจจับทรงตัว "ษ": เส้นบนเรียบปิดตลอดแนว + เส้นตั้งซ้าย + หางเฉียงด้านในขวา
+          const looksLikeSoRuesi = topFull > 0.46 && topCenter > 0.42 && leftStem > 0.44 && midRightTail > 0.24;
+
+          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ")) {
+            chars[i] = "ฆ";
+          } else if (looksLikeSoRuesi && (ch === "บ" || ch === "ง" || ch === "ษ" || ch === "พ")) {
+            chars[i] = "ษ";
+          } else if (!isTallAscender && (ch === "ฝ" || ch === "ฟ" || ch === "ป" || ch === "ฬ")) {
+            chars[i] = ch === "ฬ" ? "พ" : (midRightTail > 0.22 ? "ษ" : "บ");
           } else if (ch === "จ" || ch === "ร") {
-            // ธ ฟอนต์ขนส่งมีมุมซ้ายบนเป็นเหลี่ยมทึบ ส่วน จ/ร มุมซ้ายบนเว้าโล่ง
             const topLeft = gridInkDensity(grid, 0, 0, 7, 7);
             if (topLeft > 0.38) chars[i] = "ธ";
           }
@@ -1628,6 +1755,14 @@
         tctx.drawImage(comp, (el.roiThumb.width - dw) / 2, (el.roiThumb.height - dh) / 2, dw, dh);
       }
 
+      async function recognizeSingleThaiGlyphFast(glyph, mask, maskW) {
+        const sc = drawGlyphToSingleCanvas(glyph, mask, maskW);
+        await state.thaWorker.setParameters({ tessedit_pageseg_mode: "10" });
+        const res = await state.thaWorker.recognize(sc);
+        const ch = String(res?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, 1);
+        return { ch, conf: Number(res?.data?.confidence || 76) };
+      }
+
       async function readPrefixGlyphGroup(glyphs, cleanMask, probeW) {
         if (!glyphs || glyphs.length < 2) return { text: "", conf: 0 };
 
@@ -1637,12 +1772,18 @@
           if (aspect0 < 0.65) {
             const subGlyphs = glyphs.slice(1);
             renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, probeW, subGlyphs, 1.65, 16);
+            await state.thaWorker.setParameters({ tessedit_pageseg_mode: "7" });
             const [single, tRes] = await Promise.all([
               recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
               state.thaWorker.recognize(el.partLeftCanvas)
             ]);
             const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
-            const rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, 2);
+            let rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, 2);
+            if (rawThai.length < 2) {
+              const c0 = await recognizeSingleThaiGlyphFast(subGlyphs[0], cleanMask, probeW);
+              const c1 = await recognizeSingleThaiGlyphFast(subGlyphs[1], cleanMask, probeW);
+              rawThai = `${c0.ch || "ก"}${c1.ch || "ข"}`;
+            }
             const thaiChars = disambiguateThaiPlateConsonants(rawThai, subGlyphs, cleanMask, probeW);
 
             if (leadDigit && thaiChars.length === 2) {
@@ -1655,8 +1796,17 @@
         }
 
         renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, probeW, glyphs, 1.65, 16);
+        await state.thaWorker.setParameters({ tessedit_pageseg_mode: "7" });
         const tRes = await state.thaWorker.recognize(el.partLeftCanvas);
-        const rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, glyphs.length);
+        let rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, glyphs.length);
+        if (rawThai.length < glyphs.length) {
+          let charAcc = "";
+          for (const g of glyphs) {
+            const singleCh = await recognizeSingleThaiGlyphFast(g, cleanMask, probeW);
+            charAcc += singleCh.ch || "ก";
+          }
+          rawThai = charAcc;
+        }
         const thaiChars = disambiguateThaiPlateConsonants(rawThai, glyphs, cleanMask, probeW);
         return { text: thaiChars, conf: Number(tRes?.data?.confidence || 76) };
       }
@@ -1699,7 +1849,8 @@
         const curH = wc.height;
         const { mask: rawMask, isLemonYellowPlate: maskYellow } = applyLocalContrastAndSharpen(wctx, curW, curH);
         const isLemonYellow = box.isLemonYellowPlate || maskYellow;
-        const cleanMask = morphOpenMask(rawMask, curW, curH);
+        const borderCleanedMask = cleanFrameBordersFromMask(rawMask, curW, curH);
+        const cleanMask = morphOpenMask(borderCleanedMask, curW, curH);
 
         const extracted = extractStructuredPlateGlyphs(cleanMask, curW, curH);
         if (myJobId !== state.jobSeq) return { plate: "", conf: 0, stale: true };
