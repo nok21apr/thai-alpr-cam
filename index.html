@@ -1507,9 +1507,27 @@
         return tot ? ink / tot : 0;
       }
 
+      // ตัวตรวจจับโครงสร้างเลข "1" จากพิกเซลขาว-ดำ 24x32 (มีจงอยบนซ้าย + แกนตั้งขวา + ล่างซ้ายเปิดโล่งสนิท)
+      function isDigitOne24x32(grid, aspect) {
+        if (aspect < 0.42) return true;
+        if (aspect > 0.60) return false;
+        const botLeftEmpty = gridInkDensity(grid, 0, 14, 10, 31);
+        const rightStem = gridInkDensity(grid, 11, 6, 22, 31);
+        const topBeak = gridInkDensity(grid, 1, 0, 12, 11);
+        return botLeftEmpty < 0.06 && rightStem > 0.42 && topBeak > 0.20;
+      }
+
+      // ตัวตรวจจับโครงสร้างพยัญชนะ "ส" จากพิกเซลขาว-ดำ 24x32 (หางตวัดสูงบนขวา + โซนบนซ้าย/บนกลางโล่ง)
+      function isSoSua24x32(grid) {
+        const topRightTail = gridInkDensity(grid, 16, 0, 23, 6);
+        const topLeftMidOpen = gridInkDensity(grid, 0, 0, 14, 4);
+        const lowerLoop = gridInkDensity(grid, 3, 18, 20, 30);
+        return topRightTail > 0.14 && topLeftMidOpen < 0.06 && lowerLoop > 0.34;
+      }
+
       // ตัวจำแนกตัวเลขจากตารางพิกเซลขาว-ดำ 24x32 (แม่นยำสำหรับฟอนต์ป้ายทะเบียนกรมการขนส่งฯ)
       function classifyDigitFrom24x32(grid, aspect) {
-        if (aspect < 0.44) return "1";
+        if (isDigitOne24x32(grid, aspect)) return "1";
 
         const topBar = gridInkDensity(grid, 4, 0, 19, 5);
         const midBar = gridInkDensity(grid, 5, 13, 18, 18);
@@ -1529,7 +1547,7 @@
         if (midBar > 0.44 && upLeft > 0.40 && upRight > 0.40 && loLeft > 0.40 && loRight > 0.40) {
           return "8";
         }
-        // เลข 9: ครึ่งบนโค้งปิด + เส้นพาดกลาง + เส้นตั้งล่างขวาหนา (รองรับกรณีก้านบนซ้ายมีรอยขาดเล็กน้อย)
+        // เลข 9: ครึ่งบนโค้งปิด + เส้นพาดกลาง + เส้นตั้งล่างขวาหนา
         if (topBar > 0.36 && midBar > 0.35 && upRight > 0.40 && loRight > 0.42 && upLeft >= 0.22 && loLeft < 0.38) {
           return "9";
         }
@@ -1537,7 +1555,7 @@
         if (midBar > 0.42 && botBar > 0.44 && upLeft > 0.42 && upRight < 0.30 && loLeft > 0.42 && loRight > 0.42) {
           return "6";
         }
-        // เลข 4: บนเปิดโล่ง (topBar ต่ำ) + เส้นพาดกลาง + เส้นตั้งขวา
+        // เลข 4: บนเปิดโล่ง + เส้นพาดกลาง + เส้นตั้งขวา
         if (topBar < 0.32 && midBar > 0.42 && upRight > 0.42 && loRight > 0.42 && botBar < 0.32) {
           return "4";
         }
@@ -1703,25 +1721,26 @@
           const grid = sampleGlyph24x32(g, mask, maskW);
           const isTallAscender = g.bh > medianH * 1.20;
 
-          const topCenterOpen = gridInkDensity(grid, 7, 0, 16, 6);
-          const topBridge = gridInkDensity(grid, 4, 1, 19, 6);
-          const lowerLeftKnot = gridInkDensity(grid, 3, 14, 14, 27);
-          const innerRightSlash = gridInkDensity(grid, 11, 11, 19, 20);
-          const topRightTail = gridInkDensity(grid, 17, 0, 23, 5);
-          const topLeftCorner = gridInkDensity(grid, 0, 0, 6, 4);
-
-          // 1) ตรวจจับ "ส": มีหางเฉียงตวัดขึ้นมุมบนขวา และมุมบนซ้ายเปิดโล่ง
-          if (topRightTail > 0.25 && topLeftCorner < 0.16 && (ch === "ล" || ch === "อ" || ch === "ฮ" || ch === "ส")) {
+          // 1) ตรวจจับ "ส": มีหางเฉียงตวัดขึ้นมุมบนขวา และโซนบนซ้าย/บนกลางเปิดโล่ง
+          if (isSoSua24x32(grid) && (ch === "ล" || ch === "อ" || ch === "ฮ" || ch === "ส")) {
             chars[i] = "ส";
             continue;
           }
 
-          // 2) ตรวจจับ "ฆ": หลังคาบนเชื่อมปิด (topBridge สูง) + มีปม/แกนกลาง-ล่างซ้ายทึบ
-          const looksLikeKhoRakhang = topBridge >= 0.34 && lowerLeftKnot >= 0.40 && (g.bw / g.bh) > 0.58;
-          // 3) ตรวจจับ "ษ": ทรงตัวยูเปิดช่องว่างตรงกลางด้านบน + มีหางเฉียงด้านในขวา
-          const looksLikeSoRuesi = topCenterOpen < 0.25 && innerRightSlash >= 0.22;
-          // 4) ตรวจจับ "บ": ทรงตัวยูเปิดช่องว่างตรงกลางด้านบน + ภายในด้านขวาโล่งสนิท
-          const looksLikeBoBaimai = topCenterOpen < 0.23 && innerRightSlash < 0.20;
+          // 2) ตรวจจับ "ฆ": มีหลังคาเชื่อมด้านบน (x=6..17, y=2..10) + รอยเว้าเอวซ้าย (x=0..4, y=10..17) + ปม/สะพานล่างกลาง (x=7..16, y=17..26)
+          const upperRoofBridge = gridInkDensity(grid, 6, 2, 17, 10);
+          const leftWaistWall = gridInkDensity(grid, 0, 10, 4, 17);
+          const lowerCenterBridge = gridInkDensity(grid, 7, 17, 16, 26);
+          const looksLikeKhoRakhang = upperRoofBridge >= 0.20 && leftWaistWall < 0.34 && lowerCenterBridge >= 0.30 && (g.bw / g.bh) > 0.56;
+
+          // 3) ตรวจจับ "ษ": ทรงตัวยูเปิดโล่งสนิทตรงกลางบน (x=7..16, y=0..9 < 0.12) + ขาซ้ายตรง (x=1..6, y=4..26 > 0.46) + หางเฉียงด้านในขวา
+          const topUChannelOpen = gridInkDensity(grid, 7, 0, 16, 9);
+          const straightLeftWall = gridInkDensity(grid, 1, 4, 6, 26);
+          const innerRightSlash = gridInkDensity(grid, 11, 11, 19, 20);
+          const looksLikeSoRuesi = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash >= 0.22;
+
+          // 4) ตรวจจับ "บ": ทรงตัวยูเปิดโล่งสนิทตรงกลางบน + ด้านในขวาโล่งสนิท
+          const looksLikeBoBaimai = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash < 0.20;
 
           if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ")) {
             chars[i] = "ฆ";
@@ -1794,20 +1813,32 @@
           const g0 = glyphs[0];
           const aspect0 = g0.bw / g0.bh;
           const g0Grid = sampleGlyph24x32(g0, cleanMask, probeW);
-          // ตรวจสอบว่าหลักแรกเป็น "ส" (มีหางบนขวาตวัดขึ้น + บนซ้ายโล่ง) หรือไม่
-          const g0LooksLikeSoSua = gridInkDensity(g0Grid, 17, 0, 23, 5) > 0.25 &&
-            gridInkDensity(g0Grid, 0, 0, 6, 4) < 0.16;
+          const subGlyphs = glyphs.slice(1);
 
-          if (!g0LooksLikeSoSua && aspect0 < 0.62) {
-            const subGlyphs = glyphs.slice(1);
+          // 1) กรณีหลักแรกเป็น "ส" (มีหางสูงมุมบนขวา) -> อ่านทั้ง 3 ตัวเป็นพยัญชนะไทยทันที (เช่น สยท)
+          if (isSoSua24x32(g0Grid)) {
+            const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
+            if (thai2Res.text.length === 2) {
+              return { text: `ส${thai2Res.text}`, conf: Math.max(86, thai2Res.conf) };
+            }
+          }
+
+          // 2) กรณีหลักแรกเป็นเลข "1" (มีจงอยบนซ้าย + แกนตั้งขวา + ล่างซ้ายเปิดโล่ง) -> จับคู่เป็น 1 + 2 พยัญชนะทันที (เช่น 1กธ)
+          if (isDigitOne24x32(g0Grid, aspect0)) {
+            const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
+            if (thai2Res.text.length === 2) {
+              return { text: `1${thai2Res.text}`, conf: Math.max(88, thai2Res.conf) };
+            }
+          }
+
+          // 3) กรณีหลักแรกแคบ (< 0.56) เช่น เลข 2-9 นำหน้า -> อ่านเทียบระหว่างตัวเลขเดี่ยวกับพยัญชนะไทย
+          if (aspect0 < 0.56) {
             const [single, thai2Res] = await Promise.all([
               recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
               readThaiWordGroup(subGlyphs, cleanMask, probeW)
             ]);
             const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
-
-            // หากหลักแรกแคบชัดเจน (< 0.48 เช่น เลข 1) หรือความมั่นใจตัวเลขสูง ให้ใช้รูปแบบ [1-9][ก-ฮ]{2}
-            if (leadDigit && thai2Res.text.length === 2 && (aspect0 < 0.48 || single.conf >= 78)) {
+            if (leadDigit && thai2Res.text.length === 2 && (aspect0 < 0.50 || single.conf >= 76)) {
               return {
                 text: `${leadDigit}${thai2Res.text}`,
                 conf: (single.conf + thai2Res.conf) / 2
