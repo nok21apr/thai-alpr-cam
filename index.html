@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1417'/%3E%3Crect x='12' y='21' width='40' height='22' rx='4' fill='%23f8fafc' stroke='%232dd4bf' stroke-width='3'/%3E%3Cline x1='8' y1='32' x2='56' y2='32' stroke='%2314b8a6' stroke-width='3'/%3E%3C/svg%3E" />
 
   <script>
-    // ดักจับเหตุการณ์ติดตั้งแอป (beforeinstallprompt) และสร้างไอคอน + Data Manifest ทันที
+    // ดักจับเหตุการณ์ติดตั้งแอป (beforeinstallprompt) และสร้างไอคอน + Web Manifest ทันที
     window.__deferredInstallPrompt = null;
     window.addEventListener("beforeinstallprompt", function (e) {
       e.preventDefault();
@@ -132,8 +132,14 @@
           ]
         };
 
-        const manifestDataUrl = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifestObj));
-        setHeadLink("manifest", manifestDataUrl);
+        const manifestJson = JSON.stringify(manifestObj);
+        let manifestHref = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(manifestJson);
+        try {
+          if (typeof Blob !== "undefined" && URL && URL.createObjectURL) {
+            manifestHref = URL.createObjectURL(new Blob([manifestJson], { type: "application/manifest+json" }));
+          }
+        } catch (_) {}
+        setHeadLink("manifest", manifestHref);
 
         if ("serviceWorker" in navigator && location.protocol === "https:") {
           navigator.serviceWorker.register("./sw.js").catch(function () {});
@@ -303,20 +309,19 @@
 
     .hud-top-bar {
       position: absolute; top: 8px; left: 8px; right: 8px; z-index: 4;
-      display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; pointer-events: none;
     }
     .hud-chip {
-      display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 8px;
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 8px;
       background: rgba(15, 20, 23, 0.84); backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.12); font-size: 0.72rem; font-weight: 700; color: var(--text-secondary);
+      border: 1px solid rgba(255, 255, 255, 0.12); font-size: 0.74rem; font-weight: 700; color: var(--text-secondary);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     @media (max-width: 420px) {
-      .hud-chip { padding: 3px 6px; font-size: 0.66rem; }
+      .hud-chip { padding: 3px 7px; font-size: 0.68rem; }
     }
     .hud-chip.tilt-ok { border-color: rgba(52, 211, 153, 0.45); color: var(--status-ok); }
     .hud-chip.tilt-warn { border-color: rgba(251, 113, 133, 0.65); background: rgba(127, 29, 29, 0.88); color: #fecdd3; }
-    .hud-chip.yolo-ok { border-color: rgba(45, 212, 191, 0.45); color: var(--accent); }
     .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--p-slate-500); flex-shrink: 0; }
     .is-scanning .rec-dot { background: var(--p-rose-500); box-shadow: 0 0 10px var(--p-rose-500); }
 
@@ -557,7 +562,6 @@
         <div class="hud-top-bar">
           <span class="hud-chip"><span class="rec-dot"></span><span id="hud-cam-status">STANDBY</span></span>
           <span id="hud-tilt-status" class="hud-chip tilt-ok tabular">มุมเอียง: 0° ✓</span>
-          <span id="hud-yolo-status" class="hud-chip">YOLO: โหลด...</span>
           <span id="hud-ocr-status" class="hud-chip">OCR: เตรียมพร้อม</span>
         </div>
 
@@ -670,6 +674,10 @@
         <div class="field-label"><span>Google Sheet (LIVE Sync)</span><span id="cfg-sheet-badge" class="tag-badge tag-local">รอใส่ URL</span></div>
         <span id="cfg-sheet-hint" class="field-hint">กำหนดลิงก์ Web App URL ที่ตัวแปร DEFAULT_GOOGLE_SHEET_URL ในไฟล์บน GitHub</span>
       </div>
+      <div class="field-block">
+        <div class="field-label"><span>โมเดล YOLOv8 (best.onnx)</span><span id="hud-yolo-status" class="tag-badge tag-local tabular">กำลังโหลด...</span></div>
+        <span id="cfg-yolo-hint" class="field-hint">ตรวจสอบไฟล์ best.onnx บน GitHub Pages และปรับขนาดภาพ Input อัตโนมัติ</span>
+      </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
         <button type="button" id="btn-save-settings" class="btn btn-primary">บันทึก</button>
         <button type="button" id="btn-test-sheets" class="btn">ทดสอบส่ง</button>
@@ -758,7 +766,7 @@
   <canvas id="part-left-canvas" hidden></canvas>
   <canvas id="part-right-canvas" hidden></canvas>
   <canvas id="single-char-canvas" width="64" height="80" hidden></canvas>
-  <canvas id="yolo-canvas" width="320" height="320" hidden></canvas>
+  <canvas id="yolo-canvas" width="640" height="640" hidden></canvas>
   <canvas id="detect-canvas" width="240" height="180" hidden></canvas>
   <canvas id="motion-canvas" width="64" height="48" hidden></canvas>
 
@@ -767,9 +775,12 @@
     // ตั้งค่า Google Apps Script Web App URL และโมเดลตรวจจับที่จุดเดียวบน GitHub
     // =========================================================================
     const DEFAULT_GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxKyYjjTu0K9kP-tIKwoYovNB5RSRy30dknG3YbpwkUBM3cb3astfTX8cf7qDwcFT-_/exec";
-    const YOLO_MODEL_URL = "https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx";
-    const YOLO_INPUT_SIZE = 320;
-    const YOLO_CONF_THRESH = 0.45;
+    const YOLO_MODEL_URLS = [
+      "./best.onnx",
+      "https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx",
+      "https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/master/best.onnx"
+    ];
+    const YOLO_CONF_THRESH = 0.28;
     const YOLO_IOU_THRESH = 0.45;
 
     function getConfiguredSheetUrl() {
@@ -828,6 +839,8 @@
 
         yoloSession: null,
         yoloReady: false,
+        yoloInputW: 640,
+        yoloInputH: 640,
         isYoloRunning: false,
         lastYoloDet: null,
         lastYoloDetTs: 0,
@@ -882,7 +895,7 @@
         settingsDrawer: document.getElementById("settings-drawer"), btnCloseSettings: document.getElementById("btn-close-settings"),
         viewportBox: document.getElementById("viewport-box"), hudCamStatus: document.getElementById("hud-cam-status"),
         hudTiltStatus: document.getElementById("hud-tilt-status"), hudYoloStatus: document.getElementById("hud-yolo-status"),
-        hudOcrStatus: document.getElementById("hud-ocr-status"),
+        cfgYoloHint: document.getElementById("cfg-yolo-hint"), hudOcrStatus: document.getElementById("hud-ocr-status"),
         video: document.getElementById("camera-video"), previewImg: document.getElementById("preview-image"),
         roiOverlay: document.getElementById("roi-overlay"), roiFrame: document.getElementById("roi-frame"),
         levelHorizonLine: document.getElementById("level-horizon-line"), roiCaption: document.getElementById("roi-caption"),
@@ -1181,8 +1194,55 @@
       }
 
       // =======================================================================
-      // 3. YOLOv8 ONNX Plate Detector (320x320) + Graceful Fallback
+      // 3. YOLOv8 ONNX Plate Detector (Auto-Resolution 320/416/640 + Multi-URL)
       // =======================================================================
+      async function probeYoloInputDimensions(session) {
+        const inputName = session.inputNames[0];
+        const metaDims = session.inputMetadata?.[inputName]?.dimensions;
+        if (Array.isArray(metaDims) && metaDims.length >= 4) {
+          const h = Number(metaDims[2]);
+          const w = Number(metaDims[3]);
+          if (h >= 128 && w >= 128) {
+            return { w, h };
+          }
+        }
+
+        // ทดสอบขนาดยอดนิยม (640 และ 320) หรืออ่านขนาดที่โมเดลต้องการจากข้อความแจ้งเตือน
+        for (const candidateSize of [640, 320]) {
+          let dummy = null;
+          try {
+            dummy = new window.ort.Tensor(
+              "float32",
+              new Float32Array(3 * candidateSize * candidateSize),
+              [1, 3, candidateSize, candidateSize]
+            );
+            const res = await session.run({ [inputName]: dummy });
+            if (res) {
+              Object.values(res).forEach((t) => {
+                if (t && typeof t.dispose === "function") {
+                  try { t.dispose(); } catch (_) {}
+                }
+              });
+            }
+            return { w: candidateSize, h: candidateSize };
+          } catch (err) {
+            const msg = String(err?.message || err || "");
+            const expMatches = [...msg.matchAll(/Expected:\s*(\d+)/g)].map((m) => Number(m[1]));
+            if (expMatches.length >= 2 && expMatches[0] >= 128 && expMatches[1] >= 128) {
+              return { h: expMatches[0], w: expMatches[1] };
+            }
+            if (expMatches.length === 1 && expMatches[0] >= 128) {
+              return { w: expMatches[0], h: expMatches[0] };
+            }
+          } finally {
+            if (dummy && typeof dummy.dispose === "function") {
+              try { dummy.dispose(); } catch (_) {}
+            }
+          }
+        }
+        return { w: 640, h: 640 };
+      }
+
       async function initYoloModel() {
         try {
           let waitCount = 0;
@@ -1197,18 +1257,61 @@
             window.ort.env.wasm.numThreads = 1;
           }
 
-          state.yoloSession = await window.ort.InferenceSession.create(YOLO_MODEL_URL, {
-            executionProviders: ["wasm"],
-            graphOptimizationLevel: "all"
-          });
+          let loadedSession = null;
+          let loadedFrom = "";
+          let lastErr = null;
+
+          for (const candidateUrl of YOLO_MODEL_URLS) {
+            try {
+              const resp = await fetch(candidateUrl, { cache: "default" });
+              if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+              const modelBuffer = await resp.arrayBuffer();
+              if (!modelBuffer || modelBuffer.byteLength < 1024) {
+                throw new Error("ไฟล์โมเดลไม่สมบูรณ์");
+              }
+              loadedSession = await window.ort.InferenceSession.create(modelBuffer, {
+                executionProviders: ["wasm"],
+                graphOptimizationLevel: "all"
+              });
+              loadedFrom = candidateUrl;
+              break;
+            } catch (e) {
+              lastErr = e;
+            }
+          }
+
+          if (!loadedSession) {
+            throw lastErr || new Error("ไม่พบไฟล์ best.onnx");
+          }
+
+          const dims = await probeYoloInputDimensions(loadedSession);
+          state.yoloInputW = dims.w;
+          state.yoloInputH = dims.h;
+          el.yoloCanvas.width = dims.w;
+          el.yoloCanvas.height = dims.h;
+
+          state.yoloSession = loadedSession;
           state.yoloReady = true;
-          el.hudYoloStatus.textContent = "YOLO: พร้อม";
-          el.hudYoloStatus.classList.add("yolo-ok");
+
+          if (el.hudYoloStatus) {
+            el.hudYoloStatus.className = "tag-badge tag-synced tabular";
+            el.hudYoloStatus.textContent = `พร้อม (${dims.w}×${dims.h})`;
+          }
+          if (el.cfgYoloHint) {
+            const shortSrc = loadedFrom.startsWith("./") ? "GitHub Pages (./best.onnx)" : "GitHub Raw";
+            el.cfgYoloHint.textContent = `โหลดจาก ${shortSrc} สำเร็จ • ปรับขนาด Input เป็น ${dims.w}×${dims.h} อัตโนมัติ`;
+          }
           return true;
         } catch (err) {
           console.warn("YOLO fallback mode:", err);
           state.yoloReady = false;
-          el.hudYoloStatus.textContent = "YOLO: สำรอง";
+          if (el.hudYoloStatus) {
+            el.hudYoloStatus.className = "tag-badge tag-local";
+            el.hudYoloStatus.textContent = "โหมดสำรอง";
+          }
+          if (el.cfgYoloHint) {
+            el.cfgYoloHint.textContent = `ไม่พบไฟล์ best.onnx (${err?.message || "404"}) — ระบบใช้ตัวตรวจจับขอบป้ายสำรองอัตโนมัติ`;
+          }
           return false;
         }
       }
@@ -1240,22 +1343,28 @@
         const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || 0;
         if (!srcW || !srcH) return [];
 
+        const inW = state.yoloInputW || 640;
+        const inH = state.yoloInputH || 640;
+
         state.isYoloRunning = true;
         let tensor = null;
+        let results = null;
         try {
-          const scale = Math.min(YOLO_INPUT_SIZE / srcW, YOLO_INPUT_SIZE / srcH);
+          const scale = Math.min(inW / srcW, inH / srcH);
           const newW = Math.round(srcW * scale);
           const newH = Math.round(srcH * scale);
-          const padX = Math.floor((YOLO_INPUT_SIZE - newW) / 2);
-          const padY = Math.floor((YOLO_INPUT_SIZE - newH) / 2);
+          const padX = Math.floor((inW - newW) / 2);
+          const padY = Math.floor((inH - newH) / 2);
 
+          el.yoloCanvas.width = inW;
+          el.yoloCanvas.height = inH;
           const yctx = el.yoloCanvas.getContext("2d", { willReadFrequently: true });
           yctx.fillStyle = "rgb(114,114,114)";
-          yctx.fillRect(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE);
+          yctx.fillRect(0, 0, inW, inH);
           yctx.drawImage(sourceEl, 0, 0, srcW, srcH, padX, padY, newW, newH);
 
-          const imgData = yctx.getImageData(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE).data;
-          const area = YOLO_INPUT_SIZE * YOLO_INPUT_SIZE;
+          const imgData = yctx.getImageData(0, 0, inW, inH).data;
+          const area = inW * inH;
           const floatData = new Float32Array(3 * area);
 
           for (let i = 0; i < area; i++) {
@@ -1265,55 +1374,100 @@
             floatData[i + area * 2] = imgData[p + 2] / 255.0;
           }
 
-          tensor = new window.ort.Tensor("float32", floatData, [1, 3, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE]);
+          tensor = new window.ort.Tensor("float32", floatData, [1, 3, inH, inW]);
           const feeds = {};
           feeds[state.yoloSession.inputNames[0]] = tensor;
-          const results = await state.yoloSession.run(feeds);
+          results = await state.yoloSession.run(feeds);
           const output = results[state.yoloSession.outputNames[0]];
           const data = output.data;
-          const numChannels = output.dims[1] || 5;
-          const numAnchors = output.dims[2] || 2100;
+          const d1 = output.dims[1] || 5;
+          const d2 = output.dims[2] || 8400;
 
           const candidates = [];
-          for (let i = 0; i < numAnchors; i++) {
-            let score = data[4 * numAnchors + i];
-            if (numChannels > 5) {
-              for (let c = 5; c < numChannels; c++) {
-                const s = data[c * numAnchors + i];
-                if (s > score) score = s;
+          const isTransposed = d1 > d2; // ทรง [1, numAnchors, channels] หรือ [1, maxDet, 6]
+
+          if (isTransposed) {
+            const numRows = d1;
+            const numCols = d2;
+            const isEnd2EndNms = numCols === 6;
+            for (let i = 0; i < numRows; i++) {
+              const base = i * numCols;
+              let score = 0;
+              let x1 = 0, y1 = 0, bw = 0, bh = 0;
+
+              if (isEnd2EndNms) {
+                score = data[base + 4];
+                if (score < YOLO_CONF_THRESH) continue;
+                let rx1 = data[base + 0], ry1 = data[base + 1], rx2 = data[base + 2], ry2 = data[base + 3];
+                if (Math.max(rx1, ry1, rx2, ry2) <= 1.5) {
+                  rx1 *= inW; rx2 *= inW;
+                  ry1 *= inH; ry2 *= inH;
+                }
+                x1 = (rx1 - padX) / scale;
+                y1 = (ry1 - padY) / scale;
+                bw = (rx2 - rx1) / scale;
+                bh = (ry2 - ry1) / scale;
+              } else {
+                score = data[base + 4];
+                for (let c = 5; c < numCols; c++) {
+                  if (data[base + c] > score) score = data[base + c];
+                }
+                if (score < YOLO_CONF_THRESH) continue;
+                let cx = data[base + 0], cy = data[base + 1], w = data[base + 2], h = data[base + 3];
+                if (Math.max(cx, cy, w, h) <= 1.5) {
+                  cx *= inW; w *= inW;
+                  cy *= inH; h *= inH;
+                }
+                x1 = ((cx - w / 2) - padX) / scale;
+                y1 = ((cy - h / 2) - padY) / scale;
+                bw = w / scale;
+                bh = h / scale;
+              }
+
+              const clampedX = Math.max(0, x1);
+              const clampedY = Math.max(0, y1);
+              const clampedW = Math.min(srcW - clampedX, bw - Math.max(0, -x1));
+              const clampedH = Math.min(srcH - clampedY, bh - Math.max(0, -y1));
+              if (clampedW > 8 && clampedH > 6) {
+                candidates.push({ x: clampedX, y: clampedY, w: clampedW, h: clampedH, score });
               }
             }
-            if (score < YOLO_CONF_THRESH) continue;
+          } else {
+            // ทรงมาตรฐาน Ultralytics YOLOv8: [1, 4+nc, numAnchors]
+            const numChannels = d1;
+            const numAnchors = d2;
+            for (let i = 0; i < numAnchors; i++) {
+              let score = data[4 * numAnchors + i];
+              if (numChannels > 5) {
+                for (let c = 5; c < numChannels; c++) {
+                  const s = data[c * numAnchors + i];
+                  if (s > score) score = s;
+                }
+              }
+              if (score < YOLO_CONF_THRESH) continue;
 
-            let cx = data[0 * numAnchors + i];
-            let cy = data[1 * numAnchors + i];
-            let w = data[2 * numAnchors + i];
-            let h = data[3 * numAnchors + i];
-            if (Math.max(cx, cy, w, h) <= 1.5) {
-              cx *= YOLO_INPUT_SIZE;
-              cy *= YOLO_INPUT_SIZE;
-              w *= YOLO_INPUT_SIZE;
-              h *= YOLO_INPUT_SIZE;
-            }
+              let cx = data[0 * numAnchors + i];
+              let cy = data[1 * numAnchors + i];
+              let w = data[2 * numAnchors + i];
+              let h = data[3 * numAnchors + i];
+              if (Math.max(cx, cy, w, h) <= 1.5) {
+                cx *= inW; w *= inW;
+                cy *= inH; h *= inH;
+              }
 
-            const x1 = ((cx - w / 2) - padX) / scale;
-            const y1 = ((cy - h / 2) - padY) / scale;
-            const bw = w / scale;
-            const bh = h / scale;
+              const x1 = ((cx - w / 2) - padX) / scale;
+              const y1 = ((cy - h / 2) - padY) / scale;
+              const bw = w / scale;
+              const bh = h / scale;
 
-            const clampedX = Math.max(0, x1);
-            const clampedY = Math.max(0, y1);
-            const clampedW = Math.min(srcW - clampedX, bw - Math.max(0, -x1));
-            const clampedH = Math.min(srcH - clampedY, bh - Math.max(0, -y1));
+              const clampedX = Math.max(0, x1);
+              const clampedY = Math.max(0, y1);
+              const clampedW = Math.min(srcW - clampedX, bw - Math.max(0, -x1));
+              const clampedH = Math.min(srcH - clampedY, bh - Math.max(0, -y1));
 
-            if (clampedW > 8 && clampedH > 6) {
-              candidates.push({
-                x: clampedX,
-                y: clampedY,
-                w: clampedW,
-                h: clampedH,
-                score
-              });
+              if (clampedW > 8 && clampedH > 6) {
+                candidates.push({ x: clampedX, y: clampedY, w: clampedW, h: clampedH, score });
+              }
             }
           }
 
@@ -1324,6 +1478,13 @@
         } finally {
           if (tensor && typeof tensor.dispose === "function") {
             try { tensor.dispose(); } catch (_) {}
+          }
+          if (results) {
+            Object.values(results).forEach((t) => {
+              if (t && typeof t.dispose === "function") {
+                try { t.dispose(); } catch (_) {}
+              }
+            });
           }
           state.isYoloRunning = false;
         }
@@ -1354,8 +1515,8 @@
             state.lastYoloDetTs = Date.now();
             return det;
           }
-          return null;
         }
+        // Fallback อัตโนมัติเมื่อ YOLO ยังไม่เจอกรอบป้าย
         return detectPlateCandidateInLiveFrame(sourceEl);
       }
 
@@ -1570,7 +1731,6 @@
           const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
           const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
           const sat = maxC - minC;
-          // ลายกราฟิกป้ายประมูลมีความอิ่มตัวสีสูง ส่วนตัวอักษรนูนสีดำมีความอิ่มตัวสีต่ำ
           const satPenalty = sat > 38 ? Math.round((sat - 38) * 0.42) : 0;
           gray[p] = Math.min(255, lum + satPenalty);
         }
@@ -1695,7 +1855,6 @@
         return out;
       }
 
-      // ลบเฉพาะจุดรบกวนเดี่ยว โดยไม่กร่อนเส้นบางของอักษรไทย (เช่น หางในของ ษ และหัว ฆ)
       function denoiseIsolatedPixels(mask, w, h) {
         const out = new Uint8Array(mask);
         for (let y = 1; y < h - 1; y++) {
@@ -1819,7 +1978,6 @@
 
         const sortedHeights = rawBlobs.map((b) => b.bh).sort((a, b) => b - a);
         const refH = sortedHeights[Math.min(1, sortedHeights.length - 1)];
-        // คัดเฉพาะตัวอักษรหลักของป้าย (ความสูง >= 64% ของอักษรสูงสุด) เพื่อตัดตัวอักษรเล็กบนกรอบป้ายและชื่อจังหวัด
         let majorBlobs = rawBlobs.filter((b) => b.bh >= refH * 0.64 && b.bh <= refH * 1.42);
         majorBlobs = mergeBrokenHorizontalGlyphHalves(majorBlobs, refH);
         if (!majorBlobs.length) return { mode: "none", rows: [], hasCenterDash: false };
@@ -1843,7 +2001,6 @@
           let topRow = [];
           let botRow = [];
           if (bands.length >= 3) {
-            // เลือก 2 แถวที่มีความสูงตัวอักษรเฉลี่ยใหญ่ที่สุด (ตัดแถวโฆษณากรอบป้ายหรือชื่อจังหวัดออก)
             const rankedBands = bands
               .map((bList, idx) => ({
                 idx,
@@ -1930,11 +2087,11 @@
         const aspect = glyph.bw / glyph.bh;
         const grid = sampleGlyph24x32(glyph, mask, maskW);
         if (isDigitOne24x32(grid, aspect)) return true;
-        if (aspect > 0.66) return false;
+        if (aspect > 0.68) return false;
         const topLeftOpen = gridInkDensity(grid, 0, 0, 6, 5);
         const topRightOpen = gridInkDensity(grid, 17, 0, 23, 5);
         const centerHole = gridInkDensity(grid, 8, 10, 15, 21);
-        return (topLeftOpen < 0.22 || topRightOpen < 0.22) && centerHole < 0.35;
+        return (topLeftOpen < 0.28 || topRightOpen < 0.28) && centerHole < 0.38;
       }
 
       function splitPrefixAndNumberGlyphs(row, mask, maskW) {
@@ -1943,7 +2100,25 @@
           return { prefixGlyphs: row.slice(0, 2), numberGlyphs: row.slice(2) };
         }
 
-        // ตรวจว่าหลักแรกเป็นตัวเลขนำหน้า (เช่น 1กข 2662) หรือพยัญชนะ ส (เช่น สยท 222) หรือไม่
+        // ทะเบียนรถยนต์แถวเดียว 7 หลัก (เช่น 5กข 2662) ต้องเป็น 3 หลักหน้า + 4 หลักหลังเสมอ
+        if (row.length >= 7) {
+          return {
+            prefixGlyphs: row.slice(0, 3),
+            numberGlyphs: row.slice(3, 7)
+          };
+        }
+
+        if (row.length === 6) {
+          const gap2 = row[2].minX - row[1].maxX;
+          const gap3 = row[3].minX - row[2].maxX;
+          if (gap3 > gap2 * 1.28) {
+            return { prefixGlyphs: row.slice(0, 3), numberGlyphs: row.slice(3) };
+          }
+          if (gap2 > gap3 * 1.22) {
+            return { prefixGlyphs: row.slice(0, 2), numberGlyphs: row.slice(2) };
+          }
+        }
+
         const g0Grid = sampleGlyph24x32(row[0], mask, maskW);
         const canBe3CharPrefix = row.length >= 4 && (
           isLikelyLeadingDigitGlyph(row[0], mask, maskW) ||
@@ -2009,16 +2184,16 @@
         return loRight > 0.42 ? "9" : "2";
       }
 
-      function renderCleanGlyphStrip(targetCanvas, mask, maskW, glyphs, scale = 1.65, extraGap = 16) {
+      function renderCleanGlyphStrip(targetCanvas, mask, maskW, glyphs, scale = 2.1, extraGap = 22) {
         if (!glyphs?.length) return false;
-        const pad = 16;
+        const pad = 18;
         let totalW = pad * 2, maxH = 0;
         for (let i = 0; i < glyphs.length; i++) {
           totalW += Math.round(glyphs[i].bw * scale) + (i > 0 ? extraGap : 0);
           maxH = Math.max(maxH, Math.round(glyphs[i].bh * scale));
         }
-        targetCanvas.width = Math.max(56, totalW);
-        targetCanvas.height = Math.max(48, maxH + pad * 2);
+        targetCanvas.width = Math.max(64, totalW);
+        targetCanvas.height = Math.max(56, maxH + pad * 2);
         const ctx = targetCanvas.getContext("2d", { willReadFrequently: true });
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
@@ -2113,7 +2288,7 @@
 
       async function readNumberGlyphGroup(glyphs, cleanMask, probeW) {
         if (!glyphs?.length) return { digits: "", conf: 0 };
-        renderCleanGlyphStrip(el.partRightCanvas, cleanMask, probeW, glyphs, 1.65, 16);
+        renderCleanGlyphStrip(el.partRightCanvas, cleanMask, probeW, glyphs, 2.1, 22);
         await state.engWorker.setParameters({ tessedit_pageseg_mode: "7" });
         const lineRes = await state.engWorker.recognize(el.partRightCanvas);
         const lineDigits = String(lineRes?.data?.text || "").replace(/\D/g, "");
@@ -2139,7 +2314,7 @@
         };
       }
 
-      // แก้ไขการจำแนกพยัญชนะป้ายประมูล: แยก ฆ กับ ษ ชัดเจน และไม่บังคับแปลง ษ เป็น บ
+      // แยกความแตกต่างเชิงโครงสร้างของ ฆ, ษ, บ อย่างแม่นยำสำหรับป้ายประมูลและป้ายทั่วไป
       function disambiguateThaiPlateConsonants(rawThai, glyphs, mask, maskW) {
         if (!rawThai || !glyphs || glyphs.length !== rawThai.length) return rawThai;
         const sortedH = glyphs.map((g) => g.bh).sort((a, b) => a - b);
@@ -2157,31 +2332,31 @@
             continue;
           }
 
-          // ลักษณะเด่นของ ฆ (ฆอระฆัง): มีหยักหัวบนซ้าย + ฐานล่างมี 2 ห่วงซ้าย-ขวา
-          const topLeftNotch = gridInkDensity(grid, 0, 0, 7, 5);
-          const upperRoofBridge = gridInkDensity(grid, 7, 2, 18, 10);
+          // ฆ (ฆอระฆัง): มีคาน/หยักช่วงกลางบน + มี 2 ห่วงด้านล่างซ้าย-ขวา และมีร่องเว้าตรงกลางฐานล่าง
+          const midUpperBar = gridInkDensity(grid, 4, 8, 18, 16);
           const botLeftLoop = gridInkDensity(grid, 1, 19, 10, 31);
           const botRightLoop = gridInkDensity(grid, 13, 19, 22, 31);
+          const botCenterNotch = gridInkDensity(grid, 10, 25, 13, 31);
           const looksLikeKhoRakhang =
-            topLeftNotch < 0.24 &&
-            upperRoofBridge >= 0.22 &&
-            botLeftLoop >= 0.30 &&
-            botRightLoop >= 0.30 &&
-            (g.bw / g.bh) > 0.56;
+            midUpperBar >= 0.25 &&
+            botLeftLoop >= 0.28 &&
+            botRightLoop >= 0.28 &&
+            botCenterNotch < 0.30 &&
+            (g.bw / g.bh) > 0.54;
 
-          // ลักษณะเด่นของ ษ (ษอฤๅษี): ด้านบนเปิดเป็นรูปตัว U, เส้นตั้งซ้ายตรง, ฐานล่างเรียบ, มีขีดหางด้านในขวา
-          const topUChannelOpen = gridInkDensity(grid, 7, 0, 16, 9);
+          // ษ (ษอฤๅษี): ด้านบนเปิดเป็นรูปตัว U, เส้นตั้งซ้ายตรง, ฐานล่างเรียบ, มีขีดเฉียงด้านในซีกขวา
+          const topUChannelOpen = gridInkDensity(grid, 7, 2, 15, 11);
           const straightLeftWall = gridInkDensity(grid, 1, 4, 6, 26);
           const flatBottomBar = gridInkDensity(grid, 4, 26, 19, 31);
           const innerRightSlash = gridInkDensity(grid, 11, 10, 19, 21);
 
           const looksLikeSoRuesi =
-            topUChannelOpen < 0.14 &&
-            straightLeftWall > 0.44 &&
+            topUChannelOpen < 0.16 &&
+            straightLeftWall > 0.42 &&
             flatBottomBar > 0.40 &&
             innerRightSlash >= 0.18;
 
-          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ" || ch === "ช")) {
+          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ" || ch === "ช" || ch === "ท")) {
             chars[i] = "ฆ";
           } else if (looksLikeSoRuesi && (ch === "บ" || ch === "ง" || ch === "ษ" || ch === "พ")) {
             chars[i] = "ษ";
@@ -2227,7 +2402,7 @@
       }
 
       async function readThaiWordGroup(glyphs, cleanMask, probeW) {
-        renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, probeW, glyphs, 1.65, 16);
+        renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, probeW, glyphs, 2.1, 22);
         await state.thaWorker.setParameters({ tessedit_pageseg_mode: "7" });
         const tRes = await state.thaWorker.recognize(el.partLeftCanvas);
         let rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, glyphs.length);
@@ -2266,18 +2441,17 @@
             }
           }
 
-          if (aspect0 < 0.56) {
-            const [single, thai2Res] = await Promise.all([
-              recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
-              readThaiWordGroup(subGlyphs, cleanMask, probeW)
-            ]);
-            const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
-            if (leadDigit && thai2Res.text.length === 2 && (aspect0 < 0.50 || single.conf >= 76)) {
-              return {
-                text: `${leadDigit}${thai2Res.text}`,
-                conf: (single.conf + thai2Res.conf) / 2
-              };
-            }
+          // กลุ่มนำหน้า 3 หลักที่ไม่ใช่ "ส" จะขึ้นต้นด้วยเลข 1-9 เสมอ (เช่น 5กข)
+          const [single, thai2Res] = await Promise.all([
+            recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
+            readThaiWordGroup(subGlyphs, cleanMask, probeW)
+          ]);
+          const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
+          if (leadDigit && thai2Res.text.length === 2) {
+            return {
+              text: `${leadDigit}${thai2Res.text}`,
+              conf: (single.conf + thai2Res.conf) / 2
+            };
           }
         }
 
@@ -2358,8 +2532,8 @@
           el.bwGlyphInfo.hidden = false;
           el.bwGlyphInfo.textContent = `${hasYoloBox ? "YOLO+" : ""}ขาวดำ: ${topGlyphs.length}+${botGlyphs.length} หลัก (2 แถว)`;
 
-          renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, topGlyphs, 1.65, 16);
-          renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, botGlyphs, 1.65, 16);
+          renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, topGlyphs, 2.1, 22);
+          renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, botGlyphs, 2.1, 22);
           drawCompositeThumb(el.partLeftCanvas, el.partRightCanvas);
 
           const [prefixRes, botRes] = await Promise.all([
@@ -2389,7 +2563,7 @@
           );
 
           if (is6DigitTruckPattern) {
-            renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, mainGlyphs, 1.65, 16);
+            renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, mainGlyphs, 2.1, 22);
             drawCompositeThumb(el.partLeftCanvas);
 
             const yRes = await readNumberGlyphGroup(mainGlyphs, cleanMask, curW);
@@ -2403,8 +2577,8 @@
 
           const split = splitPrefixAndNumberGlyphs(mainGlyphs, cleanMask, curW);
           if (split) {
-            renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, split.prefixGlyphs, 1.65, 16);
-            renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, split.numberGlyphs, 1.65, 16);
+            renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, split.prefixGlyphs, 2.1, 22);
+            renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, split.numberGlyphs, 2.1, 22);
             drawCompositeThumb(el.partLeftCanvas, el.partRightCanvas);
 
             const [prefixRes, numRes] = await Promise.all([
@@ -2934,7 +3108,6 @@
         if (!plate) return;
         const nowMs = Date.now();
 
-        // ป้องกันการกดปุ่มซ้ำติดกันภายใน 1.5 วินาทีแม้ในโหมด Manual/Simulator
         const sig = `${plate}|${sourceLabel}`;
         if (sig === state.lastManualSaveSig && (nowMs - state.lastManualSaveTs) < 1500) {
           return;
@@ -3240,7 +3413,6 @@
           if (e.key === "Escape") closeAllOverlays();
         });
 
-        // แตะหน้าจอกล้องเพื่อกระตุ้นระบบโฟกัสอัตโนมัติ (Tap-to-Focus)
         el.viewportBox?.addEventListener("click", async (e) => {
           if (!state.isScanning || e.target.closest("button")) return;
           const rect = el.viewportBox.getBoundingClientRect();
