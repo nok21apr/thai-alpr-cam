@@ -598,7 +598,6 @@
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
             <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
             <button type="button" id="btn-cover-upload" class="btn btn-sm">อัปโหลดรูป</button>
-            <button type="button" id="btn-cover-sim" class="btn btn-sm">จำลองรถผ่าน</button>
           </div>
         </div>
       </div>
@@ -630,7 +629,6 @@
         <button type="button" id="btn-toggle-cam" class="btn btn-primary"><span id="lbl-toggle-cam">เปิดกล้องสแกน</span></button>
         <button type="button" id="btn-snap-now" class="btn" disabled><span id="lbl-snap-now">📸 กดชัตเตอร์สแกน</span></button>
         <button type="button" id="btn-upload-img" class="btn"><span>อัปโหลดรูป</span></button>
-        <button type="button" id="btn-sim-car" class="btn"><span>จำลองรถผ่าน</span></button>
       </div>
       <input type="file" id="file-picker" accept="image/*" class="sr-only" />
     </section>
@@ -877,17 +875,8 @@
         activeFilter: "all",
         editingId: null,
         deferredInstallPrompt: window.__deferredInstallPrompt || null,
-        simIdx: 0,
         toastTimeout: null
       };
-
-      const DEMO_PLATES = [
-        { plate: "5กข2662", conf: 94.2, type: "รถยนต์", rows: ["5กข 2662"] },
-        { plate: "ฆษ8822", conf: 92.5, type: "รถยนต์", rows: ["ฆษ 8822"] },
-        { plate: "32-0394", conf: 91.8, type: "รถบรรทุก / ป้ายเหลือง", rows: ["32-0394"] },
-        { plate: "1กธ9586", conf: 93.4, type: "รถจักรยานยนต์", rows: ["1กธ", "9586"] },
-        { plate: "สยท222", conf: 95.1, type: "รถจักรยานยนต์", rows: ["สยท", "222"] }
-      ];
 
       const el = {
         btnInstallPwa: document.getElementById("btn-install-pwa"), btnAdminBadge: document.getElementById("btn-admin-badge"),
@@ -917,8 +906,8 @@
         btnToggleCam: document.getElementById("btn-toggle-cam"), lblToggleCam: document.getElementById("lbl-toggle-cam"),
         btnSnapNow: document.getElementById("btn-snap-now"), lblSnapNow: document.getElementById("lbl-snap-now"),
         btnUploadImg: document.getElementById("btn-upload-img"),
-        btnSimCar: document.getElementById("btn-sim-car"), btnCoverStart: document.getElementById("btn-cover-start"),
-        btnCoverUpload: document.getElementById("btn-cover-upload"), btnCoverSim: document.getElementById("btn-cover-sim"),
+        btnCoverStart: document.getElementById("btn-cover-start"),
+        btnCoverUpload: document.getElementById("btn-cover-upload"),
         filePicker: document.getElementById("file-picker"), btnOledDim: document.getElementById("btn-oled-dim"),
         oledScreen: document.getElementById("oled-screen"), oledTime: document.getElementById("oled-time"), oledSummary: document.getElementById("oled-summary"),
         kpiTotal: document.getElementById("kpi-total"), kpiSynced: document.getElementById("kpi-synced"), kpiAvg: document.getElementById("kpi-avg"),
@@ -3209,7 +3198,7 @@
 
         el.logFeed.textContent = "";
         if (!items.length) {
-          el.logFeed.innerHTML = `<div class="empty-box"><strong>ยังไม่มีประวัติการตรวจจับ</strong><span>เปิดกล้องสแกน อัปโหลดรูป หรือกด "จำลองรถผ่าน" เพื่อเริ่มทดสอบ</span></div>`;
+          el.logFeed.innerHTML = `<div class="empty-box"><strong>ยังไม่มีประวัติการตรวจจับ</strong><span>เปิดกล้องสแกน หรืออัปโหลดรูปเพื่อเริ่มตรวจจับ</span></div>`;
           return;
         }
 
@@ -3333,7 +3322,7 @@
             }
           }, Math.round(state.intervalSec * 1000));
         } catch (_) {
-          showToast("ไม่สามารถเปิดกล้องได้ — กรุณาอนุญาตสิทธิ์กล้อง หรือใช้ปุ่ม 'อัปโหลดรูป' / 'จำลองรถผ่าน'");
+          showToast("ไม่สามารถเปิดกล้องได้ — กรุณาอนุญาตสิทธิ์กล้อง หรือใช้ปุ่ม 'อัปโหลดรูป'");
         }
       }
 
@@ -3353,59 +3342,6 @@
           el.btnSnapNow.disabled = true;
           el.btnViewportShutter.hidden = true;
         }
-      }
-
-      function renderSyntheticPlateToPreview(sample) {
-        const sc = document.createElement("canvas");
-        sc.width = 640;
-        sc.height = 480;
-        const ctx = sc.getContext("2d");
-        ctx.fillStyle = "#1e293b";
-        ctx.fillRect(0, 0, 640, 480);
-
-        const isYellow = sample.type.includes("เหลือง");
-        const isMoto = sample.rows.length > 1;
-        const pw = isMoto ? 340 : 480;
-        const ph = isMoto ? 260 : 210;
-        const px = (640 - pw) / 2;
-        const py = (480 - ph) / 2;
-
-        ctx.fillStyle = isYellow ? "#facc15" : "#f8fafc";
-        ctx.beginPath();
-        ctx.roundRect(px, py, pw, ph, 16);
-        ctx.fill();
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 8;
-        ctx.beginPath();
-        ctx.roundRect(px + 6, py + 6, pw - 12, ph - 12, 12);
-        ctx.stroke();
-
-        ctx.fillStyle = "#0f172a";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        if (isMoto) {
-          ctx.font = "bold 62px sans-serif";
-          ctx.fillText(sample.rows[0], 320, py + 65);
-          ctx.font = "bold 28px sans-serif";
-          ctx.fillText("กรุงเทพมหานคร", 320, py + 132);
-          ctx.font = "bold 68px sans-serif";
-          ctx.fillText(sample.rows[1], 320, py + 200);
-        } else {
-          ctx.font = "bold 76px sans-serif";
-          ctx.fillText(sample.rows[0], 320, py + 84);
-          ctx.font = "bold 30px sans-serif";
-          ctx.fillText("กรุงเทพมหานคร", 320, py + 162);
-        }
-
-        el.livePlateBox.hidden = true;
-        el.video.style.display = "none";
-        el.previewImg.src = sc.toDataURL("image/png");
-        el.previewImg.style.display = "block";
-        el.viewportCover.hidden = true;
-        el.btnViewportShutter.hidden = false;
-        el.roiOverlay.classList.add("is-hidden");
-        el.hudCamStatus.textContent = "SIMULATOR SCAN";
-        el.btnSnapNow.disabled = false;
       }
 
       function closeAllOverlays() {
@@ -3580,31 +3516,6 @@
           el.previewImg.src = url;
           e.target.value = "";
         });
-
-        const sim = () => {
-          stopCamera();
-          const s = DEMO_PLATES[state.simIdx++ % DEMO_PLATES.length];
-          renderSyntheticPlateToPreview(s);
-          triggerShutterFlash();
-          playShutterSoundAndVibrate();
-
-          const tctx = el.roiThumb.getContext("2d");
-          tctx.fillStyle = "#ffffff";
-          tctx.fillRect(0, 0, el.roiThumb.width, el.roiThumb.height);
-          tctx.fillStyle = "#0f172a";
-          tctx.font = "bold 40px sans-serif";
-          tctx.textAlign = "center";
-          tctx.textBaseline = "middle";
-          tctx.fillText(s.plate, el.roiThumb.width / 2, el.roiThumb.height / 2);
-
-          el.bwGlyphInfo.hidden = false;
-          el.bwGlyphInfo.textContent = `ขาวดำจำลอง: ${s.plate.replace("-", "").length} หลัก`;
-          registerPlate(s.plate, s.conf, true, `Simulator (${s.type})`, 12, s.type);
-          finishShutterStopwatch(`✅ บันทึกจำลอง: ${s.plate} (0.01s)`, "ok", 2000);
-          showToast(`ทดสอบสแกนทะเบียน ${s.plate} (${s.type}) สำเร็จ`);
-        };
-        el.btnSimCar?.addEventListener("click", sim);
-        el.btnCoverSim?.addEventListener("click", sim);
 
         el.btnSyncNow?.addEventListener("click", () => {
           if (!state.webhookUrl) {
