@@ -1,817 +1,3193 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Thai ALPR Vision Production (YOLOv8 AI)</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1417" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ALPR Cam" />
+  <link id="pwa-apple-icon" rel="apple-touch-icon" href="" />
+  <link id="pwa-favicon" rel="icon" type="image/png" href="" />
+  <link id="pwa-manifest" rel="manifest" href="" />
+  <title>Thai ALPR Vision Production — ระบบบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ (YOLOv8)</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js" defer></script>
   <style>
-    * { font-family: 'Sarabun', sans-serif; -webkit-tap-highlight-color: transparent; }
-    .mono { font-family: 'JetBrains Mono', monospace; }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    @keyframes scanline { 0%, 100% { top: 6%; } 50% { top: 92%; } }
-    .scan-bar { animation: scanline 2.2s ease-in-out infinite; }
-    @keyframes pulseBorder { 0%, 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0.5); } 50% { box-shadow: 0 0 0 10px rgba(16,185,129,0); } }
-    .ready-glow { animation: pulseBorder 1.5s infinite; }
+    :root {
+      --p-slate-975: #080b0d;
+      --p-slate-950: #0f1417;
+      --p-slate-900: #161d22;
+      --p-slate-850: #1c252c;
+      --p-slate-800: #25313a;
+      --p-slate-700: #33434f;
+      --p-slate-50:  #f8fafc;
+      --p-slate-200: #e2e8f0;
+      --p-slate-300: #cbd5e1;
+      --p-slate-400: #94a3b8;
+      --p-slate-500: #64748b;
+      --p-teal-400:  #2dd4bf;
+      --p-teal-500:  #14b8a6;
+      --p-emerald-400: #34d399;
+      --p-amber-400: #fbbf24;
+      --p-rose-400:  #fb7185;
+      --p-rose-500:  #f43f5e;
+      --p-plate-bg:  #f1f5f9;
+      --p-plate-ink: #0f172a;
+
+      --bg-canvas: var(--p-slate-950);
+      --bg-surface: var(--p-slate-900);
+      --bg-elevated: var(--p-slate-850);
+      --bg-subtle: var(--p-slate-800);
+      --text-primary: var(--p-slate-50);
+      --text-secondary: var(--p-slate-300);
+      --text-muted: var(--p-slate-400);
+      --accent: var(--p-teal-400);
+      --accent-hover: var(--p-teal-500);
+      --accent-soft: rgba(45, 212, 191, 0.12);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(45, 212, 191, 0.35);
+      --status-ok: var(--p-emerald-400);
+      --status-warn: var(--p-amber-400);
+      --status-err: var(--p-rose-400);
+
+      --header-h: 62px;
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --radius-xl: 24px;
+      --shadow-card: 0 16px 40px -12px rgba(4, 9, 13, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-float: 0 20px 48px -12px rgba(0, 0, 0, 0.85);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100vw;
+      min-height: 100dvh;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(45, 212, 191, 0.09), transparent 70%),
+        radial-gradient(ellipse 50% 40% at 95% 20%, rgba(20, 184, 166, 0.05), transparent 70%);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Sarabun", "Noto Sans Thai", "Inter", "Segoe UI", sans-serif;
+      font-size: 16px;
+      line-height: 1.55;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4 { margin: 0; line-height: 1.32; font-weight: 700; letter-spacing: -0.01em; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input, select { font-family: inherit; font-size: 0.95rem; touch-action: manipulation; }
+
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      width: 100%;
+      max-width: 100vw;
+      min-height: var(--header-h);
+      padding: 8px 14px;
+      padding-top: max(8px, env(safe-area-inset-top));
+      padding-left: max(12px, env(safe-area-inset-left));
+      padding-right: max(12px, env(safe-area-inset-right));
+      background: rgba(15, 20, 23, 0.86);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .brand-cluster { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
+    .brand-logo {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: linear-gradient(145deg, var(--p-slate-850), var(--p-slate-950));
+      border: 1px solid var(--border-strong);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .brand-text { min-width: 0; overflow: hidden; }
+    .brand-title { font-size: 1rem; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .vision-tag {
+      font-size: 0.66rem; font-weight: 700; padding: 1px 6px; border-radius: 6px;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border-strong);
+    }
+    .brand-sub { display: block; font-size: 0.76rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .nav-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .status-strip { display: flex; align-items: center; gap: 5px; }
+
+    @media (max-width: 720px) {
+      .status-strip .pill-label, .brand-sub { display: none; }
+      .pill { height: 30px; padding: 0 8px; }
+    }
+    @media (max-width: 460px) {
+      .top-nav { padding-left: 10px; padding-right: 10px; gap: 5px; }
+      .brand-logo { width: 34px; height: 34px; }
+      .brand-title { font-size: 0.92rem; }
+      .vision-tag, .install-btn span { display: none; }
+      .icon-nav-btn { height: 38px; min-width: 38px; padding: 0 9px; font-size: 0.8rem; }
+    }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px;
+      border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-secondary); white-space: nowrap;
+    }
+    .pill-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--p-slate-500); flex-shrink: 0; }
+    .pill.is-ok .pill-dot { background: var(--status-ok); box-shadow: 0 0 8px var(--status-ok); }
+    .pill.is-warn .pill-dot { background: var(--status-warn); }
+
+    .icon-nav-btn {
+      height: 42px; min-width: 42px; padding: 0 12px; border-radius: 12px;
+      background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);
+      font-weight: 600; font-size: 0.84rem; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .icon-nav-btn.install-btn { background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent); }
+    .icon-nav-btn.admin-unlocked { background: rgba(52, 211, 153, 0.14); border-color: rgba(52, 211, 153, 0.42); color: var(--status-ok); }
+
+    .workspace {
+      width: 100%; max-width: 1400px; margin: 0 auto; padding: 12px;
+      padding-left: max(10px, env(safe-area-inset-left));
+      padding-right: max(10px, env(safe-area-inset-right));
+      padding-bottom: calc(28px + env(safe-area-inset-bottom));
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
+    }
+    @media (min-width: 1024px) {
+      .workspace { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); padding: 22px; gap: 22px; align-items: start; }
+      .camera-column { position: sticky; top: calc(var(--header-h) + 20px); }
+    }
+
+    .bento-card {
+      width: 100%; min-width: 0; max-width: 100%;
+      background: var(--bg-surface); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl); padding: 14px; box-shadow: var(--shadow-card); overflow: hidden;
+    }
+    @media (min-width: 640px) { .bento-card { padding: 18px; } }
+
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .section-title { font-size: 1.02rem; display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
+
+    .viewport-box {
+      position: relative; width: 100%; max-width: 100%; aspect-ratio: 4 / 3;
+      min-height: 260px; max-height: 56dvh; background: var(--p-slate-975);
+      border-radius: var(--radius-lg); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    #camera-video, #preview-image { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #preview-image { display: none; object-fit: contain; background: var(--p-slate-975); }
+
+    .hud-top-bar {
+      position: absolute; top: 8px; left: 8px; right: 8px; z-index: 4;
+      display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: none;
+    }
+    .hud-chip {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 8px;
+      background: rgba(15, 20, 23, 0.84); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12); font-size: 0.72rem; font-weight: 700; color: var(--text-secondary);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    @media (max-width: 420px) {
+      .hud-chip { padding: 3px 6px; font-size: 0.66rem; }
+    }
+    .hud-chip.tilt-ok { border-color: rgba(52, 211, 153, 0.45); color: var(--status-ok); }
+    .hud-chip.tilt-warn { border-color: rgba(251, 113, 133, 0.65); background: rgba(127, 29, 29, 0.88); color: #fecdd3; }
+    .hud-chip.yolo-ok { border-color: rgba(45, 212, 191, 0.45); color: var(--accent); }
+    .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--p-slate-500); flex-shrink: 0; }
+    .is-scanning .rec-dot { background: var(--p-rose-500); box-shadow: 0 0 10px var(--p-rose-500); }
+
+    .roi-overlay {
+      position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; padding: 38px 14px 12px;
+    }
+    .roi-overlay.is-hidden { opacity: 0; }
+    .roi-frame { position: relative; width: 90%; height: 80%; border: 1px dashed rgba(45, 212, 191, 0.38); border-radius: 14px; }
+    .roi-frame.is-tilted { border-color: rgba(251, 113, 133, 0.75); }
+    .corner { position: absolute; width: 22px; height: 22px; border-color: var(--accent); border-style: solid; }
+    .roi-frame.is-tilted .corner { border-color: var(--status-err); }
+    .corner.tl { top: -2px; left: -2px; border-width: 3px 0 0 3px; border-top-left-radius: 12px; }
+    .corner.tr { top: -2px; right: -2px; border-width: 3px 3px 0 0; border-top-right-radius: 12px; }
+    .corner.bl { bottom: -2px; left: -2px; border-width: 0 0 3px 3px; border-bottom-left-radius: 12px; }
+    .corner.br { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; border-bottom-right-radius: 12px; }
+    .level-guide-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+    .level-ref-ticks { position: absolute; left: 8px; right: 8px; height: 1px; border-top: 1px dotted rgba(255, 255, 255, 0.22); }
+    .level-horizon-line { width: 68%; height: 2px; border-radius: 999px; background: rgba(52, 211, 153, 0.85); transition: transform 0.08s linear, background-color 0.15s ease; }
+    .roi-frame.is-tilted .level-horizon-line { background: rgba(251, 113, 133, 0.9); }
+    .roi-caption {
+      position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+      padding: 3px 11px; border-radius: 999px; background: rgba(15, 20, 23, 0.86);
+      border: 1px solid var(--border-strong); color: var(--accent); font-size: 0.74rem; font-weight: 600; white-space: nowrap;
+    }
+    .motion-meter-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 4px; background: rgba(255, 255, 255, 0.08); z-index: 4; }
+    .motion-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent-hover), var(--accent)); transition: width 0.15s ease; }
+
+    .shutter-flash {
+      position: absolute; inset: 0; z-index: 7; background: #ffffff; opacity: 0; pointer-events: none;
+      transition: opacity 0.24s ease-out;
+    }
+    .shutter-flash.is-flashing { opacity: 0.85; transition: none; }
+
+    .shutter-status-banner {
+      position: absolute; top: 42px; left: 50%; transform: translateX(-50%); z-index: 5;
+      padding: 6px 14px; border-radius: 999px; background: rgba(15, 20, 23, 0.92);
+      border: 1.5px solid var(--accent); color: var(--text-primary);
+      font-size: 0.8rem; font-weight: 700; white-space: nowrap; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      pointer-events: none;
+    }
+    .shutter-status-banner.is-success { border-color: var(--status-ok); color: var(--status-ok); }
+    .shutter-status-banner.is-warn { border-color: var(--status-warn); color: var(--status-warn); }
+
+    .viewport-shutter-btn {
+      position: absolute; bottom: 10px; right: 10px; z-index: 5;
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+      background: rgba(15, 20, 23, 0.84); backdrop-filter: blur(8px);
+      border: 1.5px solid var(--accent); color: var(--text-primary);
+      font-size: 0.78rem; font-weight: 700; cursor: pointer; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+    }
+    .viewport-shutter-btn[hidden] { display: none; }
+    .viewport-shutter-btn:active { transform: scale(0.95); }
+    .shutter-ring {
+      width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--accent);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .shutter-core { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+
+    .live-plate-box {
+      position: absolute; z-index: 4; pointer-events: none;
+      border: 2.5px solid var(--status-ok); border-radius: 10px;
+      background: rgba(52, 211, 153, 0.12);
+      box-shadow: 0 0 0 1px rgba(4, 9, 13, 0.6), 0 0 18px rgba(52, 211, 153, 0.45);
+      transition: left 0.12s ease-out, top 0.12s ease-out, width 0.12s ease-out, height 0.12s ease-out, border-color 0.15s ease;
+    }
+    .live-plate-box[hidden] { display: none; }
+    .live-plate-box.is-out-of-range {
+      border-style: dashed; border-color: var(--status-warn);
+      background: rgba(251, 191, 36, 0.08);
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+    }
+    .live-plate-tag {
+      position: absolute; top: -24px; left: 0;
+      padding: 2px 8px; border-radius: 6px;
+      background: rgba(15, 20, 23, 0.92); border: 1px solid var(--status-ok);
+      color: var(--status-ok); font-size: 0.7rem; font-weight: 700; white-space: nowrap;
+    }
+    .live-plate-box.is-out-of-range .live-plate-tag {
+      border-color: var(--status-warn); color: var(--status-warn);
+    }
+
+    .viewport-cover {
+      position: absolute; inset: 0; z-index: 6; background: rgba(15, 20, 23, 0.92);
+      backdrop-filter: blur(8px); display: flex; flex-direction: column; align-items: center;
+      justify-content: center; text-align: center; padding: 18px; gap: 10px;
+    }
+    .viewport-cover[hidden] { display: none; }
+
+    .ocr-banner {
+      margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-md);
+      background: var(--bg-elevated); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 6px;
+    }
+    .ocr-banner[hidden] { display: none; }
+    .bar-track { width: 100%; height: 6px; border-radius: 999px; background: var(--p-slate-975); overflow: hidden; }
+    .bar-fill { height: 100%; width: 18%; background: linear-gradient(90deg, var(--accent-hover), var(--accent)); transition: width 0.2s ease; }
+
+    .telemetry-strip {
+      margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-md);
+      background: var(--bg-elevated); border: 1px solid var(--border-subtle);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .thai-plate-mini {
+      display: inline-flex; align-items: center; justify-content: center; padding: 4px 10px; min-height: 36px;
+      border-radius: 8px; background: var(--p-plate-bg); color: var(--p-plate-ink); border: 2px solid #334155;
+      font-weight: 800; font-size: 1.05rem; line-height: 1.35;
+    }
+    .thai-plate-mini.is-empty {
+      background: var(--p-slate-950); color: var(--text-muted); border: 1px dashed rgba(255, 255, 255, 0.18);
+      font-weight: 600; font-size: 0.88rem;
+    }
+    .roi-thumb {
+      width: 136px; height: 62px; border-radius: 8px; background: #ffffff;
+      border: 1.5px solid var(--border-strong); object-fit: contain; flex-shrink: 0;
+    }
+    .bw-glyph-chip {
+      display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 6px;
+      background: rgba(45, 212, 191, 0.12); border: 1px solid rgba(45, 212, 191, 0.28);
+      color: var(--accent); font-size: 0.72rem; font-weight: 700;
+    }
+
+    .kpi-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .kpi-card { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 10px 8px; text-align: center; }
+    @media (min-width: 480px) { .kpi-card { padding: 12px 14px; text-align: left; } }
+    .kpi-title { font-size: 0.72rem; color: var(--text-muted); display: block; }
+    .kpi-num { font-size: 1.2rem; font-weight: 800; color: var(--text-primary); margin-top: 2px; display: block; }
+
+    .log-card {
+      background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+      padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .log-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; flex-wrap: wrap; }
+    .log-details { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .log-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.78rem; color: var(--text-muted); }
+    .tag-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .tag-synced { background: rgba(52, 211, 153, 0.14); color: var(--status-ok); border: 1px solid rgba(52, 211, 153, 0.32); }
+    .tag-err { background: rgba(251, 113, 133, 0.14); color: var(--status-err); border: 1px solid rgba(251, 113, 133, 0.32); }
+    .tag-local { background: rgba(251, 191, 36, 0.14); color: var(--status-warn); border: 1px solid rgba(251, 191, 36, 0.32); }
+    .tag-type { background: rgba(45, 212, 191, 0.12); color: var(--accent); border: 1px solid rgba(45, 212, 191, 0.28); }
+    .row-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .empty-box { padding: 28px 16px; border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px dashed var(--border-subtle); text-align: center; color: var(--text-muted); display: flex; flex-direction: column; gap: 6px; }
+
+    .controls-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 8px 12px;
+      border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px solid var(--border-subtle);
+      color: var(--text-primary); font-weight: 600; font-size: 0.86rem; cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, var(--p-teal-500), #0d9488); border-color: rgba(45, 212, 191, 0.45); color: #041311; font-weight: 700; }
+    .btn-torch-on { background: rgba(251, 191, 36, 0.2); border-color: rgba(251, 191, 36, 0.6); color: var(--status-warn); }
+    .btn-danger { background: rgba(244, 63, 94, 0.14); border-color: rgba(251, 113, 133, 0.35); color: var(--status-err); }
+    .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 0.8rem; border-radius: var(--radius-sm); }
+    .btn-icon-only { min-height: 36px; min-width: 36px; padding: 6px; border-radius: var(--radius-sm); }
+
+    .filter-toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .input-box { width: 100%; min-height: 42px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--p-slate-975); border: 1px solid var(--border-subtle); color: var(--text-primary); }
+    .chip-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .filter-chip { min-height: 34px; padding: 5px 12px; border-radius: 999px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .filter-chip.is-active { background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent); }
+    .log-feed { display: flex; flex-direction: column; gap: 8px; max-height: 58dvh; overflow-y: auto; }
+
+    .drawer-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(4, 9, 13, 0.72); display: flex; align-items: flex-end; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+    .drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
+    .drawer-panel { width: 100%; max-height: 88dvh; background: var(--bg-surface); border-top: 1px solid var(--border-strong); border-radius: 24px 24px 0 0; padding: 16px; overflow-y: auto; box-shadow: var(--shadow-float); }
+    @media (min-width: 768px) {
+      .drawer-backdrop { align-items: stretch; justify-content: flex-end; }
+      .drawer-panel { max-width: 440px; max-height: 100dvh; border-top: none; border-left: 1px solid var(--border-strong); border-radius: 24px 0 0 24px; }
+    }
+    .field-block { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .field-label { display: flex; align-items: center; justify-content: space-between; font-size: 0.86rem; font-weight: 600; }
+    .field-hint { font-size: 0.78rem; color: var(--text-muted); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; margin-bottom: 10px; border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px solid var(--border-subtle); font-size: 0.86rem; }
+    .modal-overlay { position: fixed; inset: 0; z-index: 70; background: rgba(4, 9, 13, 0.78); display: flex; align-items: center; justify-content: center; padding: 12px; }
+    .modal-overlay[hidden] { display: none; }
+    .modal-box { width: 100%; max-width: 420px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: 18px 16px; box-shadow: var(--shadow-float); }
+    .oled-screen { position: fixed; inset: 0; z-index: 90; background: #000; color: #94a3b8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; }
+    .oled-screen[hidden] { display: none; }
+    .oled-time { font-size: 3rem; font-weight: 800; color: #e2e8f0; }
+    .toast-stack { position: fixed; left: 12px; right: 12px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 80; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+    .toast-item { pointer-events: auto; padding: 10px 14px; border-radius: var(--radius-md); background: rgba(28, 37, 44, 0.96); border: 1px solid var(--border-strong); color: var(--text-primary); font-size: 0.86rem; box-shadow: var(--shadow-float); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col select-none">
-
-  <!-- Header -->
-  <header class="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5 flex items-center justify-between sticky top-0 z-30">
-    <div class="flex items-center gap-2">
-      <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-xs">AI</div>
-      <div>
-        <h1 class="text-sm font-extrabold leading-tight text-white">THAI ALPR VISION</h1>
-        <p class="text-[10px] text-slate-400">YOLOv8 + Tesseract OCR</p>
+<body>
+  <header class="top-nav">
+    <div class="brand-cluster">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+          <rect x="6.5" y="8.5" width="11" height="7" rx="1.5" fill="#f8fafc" stroke="#2dd4bf" stroke-width="1.2"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1 class="brand-title">Thai ALPR <span class="vision-tag">YOLOv8</span></h1>
+        <span class="brand-sub">ระบบตรวจจับป้ายทะเบียนอัตโนมัติ (YOLOv8 + OCR)</span>
       </div>
     </div>
-    <div class="flex items-center gap-1.5">
-      <span id="yoloBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">AI Loading...</span>
-      <span id="ocrBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">OCR Init</span>
-      <span id="syncBadge" onclick="syncFromCloud()" class="cursor-pointer px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">Cloud</span>
+
+    <div class="nav-actions">
+      <div class="status-strip">
+        <div id="pill-wakelock" class="pill"><span class="pill-dot"></span><span class="pill-label" id="lbl-wakelock">จอเปิดตลอดเวลา</span></div>
+        <div id="pill-sheets" class="pill is-warn"><span class="pill-dot"></span><span class="pill-label" id="lbl-sheets">ยังไม่เชื่อม Sheets</span></div>
+      </div>
+      <button type="button" id="btn-install-pwa" class="icon-nav-btn install-btn"><span>ติดตั้งแอป</span></button>
+      <button type="button" id="btn-admin-badge" class="icon-nav-btn"><span id="lbl-admin-badge">Admin</span></button>
+      <button type="button" id="btn-open-settings" class="icon-nav-btn gear-btn" aria-label="ตั้งค่าระบบ" aria-expanded="false">⚙</button>
     </div>
   </header>
 
-  <!-- Navigation Tabs -->
-  <nav class="grid grid-cols-3 bg-slate-900 border-b border-slate-800 text-xs font-bold">
-    <button onclick="switchTab('scan')" id="tab-scan" class="py-2.5 border-b-2 border-emerald-400 text-emerald-400 bg-slate-800/40">สแกนกล้อง</button>
-    <button onclick="switchTab('logs')" id="tab-logs" class="py-2.5 border-b-2 border-transparent text-slate-400">ประวัติ (<span id="logCount">0</span>)</button>
-    <button onclick="switchTab('db')" id="tab-db" class="py-2.5 border-b-2 border-transparent text-slate-400">ฐานข้อมูล (<span id="dbCount">0</span>)</button>
-  </nav>
-
-  <!-- TAB 1: SCANNER -->
-  <main id="view-scan" class="flex-1 flex flex-col p-3 gap-3 max-w-lg w-full mx-auto">
-    <!-- Camera Viewport -->
-    <div class="relative w-full aspect-[4/3] bg-black rounded-2xl overflow-hidden border border-slate-800 shadow-2xl">
-      <video id="video" autoplay playsinline muted class="w-full h-full object-cover"></video>
-      <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
-
-      <!-- Guide Frame -->
-      <div id="guideBox" class="absolute inset-x-[12%] inset-y-[26%] border-2 border-dashed border-emerald-400/60 rounded-xl pointer-events-none flex items-end justify-center pb-1.5">
-        <span id="guideStatus" class="bg-slate-950/80 text-emerald-300 text-[11px] font-bold px-2.5 py-0.5 rounded-full">กำลังค้นหาป้ายทะเบียน...</span>
+  <main class="workspace">
+    <section class="bento-card camera-column">
+      <div class="section-head">
+        <h2 class="section-title">กล้องตรวจจับ (โหมด PATROL)</h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" id="btn-zoom" class="btn btn-sm tabular" hidden>1.0x</button>
+          <button type="button" id="btn-torch" class="btn btn-sm" hidden><span id="lbl-torch">ไฟฉาย</span></button>
+          <button type="button" id="btn-oled-dim" class="btn btn-sm">หรี่จอ</button>
+        </div>
       </div>
 
-      <!-- Flash Overlay -->
-      <div id="flashFx" class="absolute inset-0 bg-white opacity-0 pointer-events-none transition-opacity duration-150"></div>
+      <div id="viewport-box" class="viewport-box">
+        <div class="hud-top-bar">
+          <span class="hud-chip"><span class="rec-dot"></span><span id="hud-cam-status">STANDBY</span></span>
+          <span id="hud-tilt-status" class="hud-chip tilt-ok tabular">มุมเอียง: 0° ✓</span>
+          <span id="hud-yolo-status" class="hud-chip">YOLO: โหลด...</span>
+          <span id="hud-ocr-status" class="hud-chip">OCR: เตรียมพร้อม</span>
+        </div>
 
-      <!-- Top Controls inside Video -->
-      <div class="absolute top-2.5 inset-x-2.5 flex justify-between items-center">
-        <button onclick="toggleAutoShutter()" id="btnAuto" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600/90 text-white shadow">
-          Auto Shutter: ON
+        <video id="camera-video" playsinline muted autoplay></video>
+        <img id="preview-image" alt="ภาพป้ายทะเบียนที่อัปโหลด" />
+
+        <div id="roi-overlay" class="roi-overlay">
+          <div id="roi-frame" class="roi-frame">
+            <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+            <div class="level-guide-wrap"><div class="level-ref-ticks"></div><div id="level-horizon-line" class="level-horizon-line"></div></div>
+          </div>
+          <span id="roi-caption" class="roi-caption">YOLOv8 AI • ตรวจจับกรอบป้ายทะเบียนอัตโนมัติ</span>
+        </div>
+
+        <div class="motion-meter-bar"><div id="motion-meter-fill" class="motion-meter-fill"></div></div>
+
+        <div id="live-plate-box" class="live-plate-box" hidden>
+          <span id="live-plate-tag" class="live-plate-tag tabular">🎯 ระยะพอดี</span>
+        </div>
+
+        <div id="shutter-flash" class="shutter-flash"></div>
+        <div id="shutter-banner" class="shutter-status-banner tabular" hidden><span id="shutter-banner-text">📸 จับภาพแล้ว • กำลังอ่าน...</span></div>
+        <button type="button" id="btn-viewport-shutter" class="viewport-shutter-btn" hidden aria-label="กดชัตเตอร์ถ่ายภาพสแกน">
+          <span class="shutter-ring"><span class="shutter-core"></span></span>
+          <span>ชัตเตอร์</span>
         </button>
-        <div class="flex gap-1.5">
-          <button onclick="toggleTorch()" id="btnTorch" class="hidden px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-900/80 text-amber-300 border border-slate-700">ไฟฉาย</button>
-          <button onclick="switchCamera()" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-900/80 text-slate-200 border border-slate-700">สลับกล้อง</button>
+
+        <div id="viewport-cover" class="viewport-cover">
+          <h3 id="cover-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
+          <p id="cover-desc" style="margin:0; font-size:0.86rem; color:var(--text-muted); max-width:340px;">
+            เปิดกล้องหรืออัปโหลดรูปเพื่อสแกนป้ายทะเบียนไทยด้วย YOLOv8 AI (รองรับป้ายประมูล ป้ายเหลือง และมอเตอร์ไซค์ 3 บรรทัด)
+          </p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+            <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
+            <button type="button" id="btn-cover-upload" class="btn btn-sm">อัปโหลดรูป</button>
+            <button type="button" id="btn-cover-sim" class="btn btn-sm">จำลองรถผ่าน</button>
+          </div>
         </div>
       </div>
 
-      <!-- Zoom Slider -->
-      <div id="zoomWrap" class="hidden absolute bottom-2.5 inset-x-4 flex items-center gap-2 bg-slate-950/75 px-3 py-1 rounded-full">
-        <span class="text-[10px] text-slate-300 font-bold">ZOOM</span>
-        <input id="zoomRange" type="range" min="1" max="4" step="0.1" value="1" oninput="setZoom(this.value)" class="w-full accent-emerald-400 h-1.5">
-        <span id="zoomVal" class="text-[10px] mono text-emerald-400">1.0x</span>
+      <div id="ocr-banner" class="ocr-banner">
+        <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--text-secondary);">
+          <span id="ocr-progress-label">กำลังโหลดโมเดล YOLOv8 และตัวอ่านอักษร (ตัวเลข + พยัญชนะไทย)...</span>
+          <span id="ocr-progress-pct" class="tabular">18%</span>
+        </div>
+        <div class="bar-track"><div id="ocr-progress-bar" class="bar-fill"></div></div>
       </div>
-    </div>
 
-    <!-- Action Buttons -->
-    <div class="grid grid-cols-4 gap-2">
-      <button onclick="captureAndProcess(false)" class="col-span-3 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/20">
-        ถ่ายภาพ & อ่านป้ายทะเบียน
-      </button>
-      <label class="col-span-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center cursor-pointer">
-        อัปโหลด
-        <input type="file" accept="image/*" onchange="handleFileUpload(event)" class="hidden">
-      </label>
-    </div>
-
-    <!-- Processing Banner -->
-    <div id="procBanner" class="hidden bg-indigo-950/80 border border-indigo-500/40 rounded-xl p-2.5 flex items-center gap-2.5">
-      <div class="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
-      <span id="procText" class="text-xs font-bold text-indigo-200">AI กำลังครอปและอ่านตัวอักษร...</span>
-    </div>
-
-    <!-- Result Card -->
-    <div id="resultCard" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3 shadow-lg">
-      <div class="flex items-start justify-between gap-2">
+      <div class="telemetry-strip">
         <div>
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">ผลการตรวจจับล่าสุด</span>
-          <div id="resStatusPill" class="mt-0.5 inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-slate-800 text-slate-400">รอสแกนป้ายทะเบียน</div>
+          <span style="font-size:0.76rem; color:var(--text-muted); display:block; margin-bottom:4px;">ทะเบียนล่าสุดที่บันทึก <span id="latest-plate-type" class="tag-badge tag-type" style="margin-left:4px;" hidden>รถยนต์</span></span>
+          <div id="latest-plate-badge" class="thai-plate-mini is-empty">รอการตรวจจับ</div>
         </div>
-        <img id="cropPreview" class="hidden h-12 max-w-[140px] object-contain rounded border border-slate-700 bg-black" alt="Cropped Plate">
-      </div>
-
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="text-[11px] text-slate-400 font-bold">เลขทะเบียน</label>
-          <input id="inpPlate" type="text" placeholder="เช่น 1กก 1234" class="mt-0.5 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-lg font-extrabold text-white tracking-wide focus:border-emerald-400 outline-none">
-        </div>
-        <div>
-          <label class="text-[11px] text-slate-400 font-bold">จังหวัด</label>
-          <input id="inpProvince" type="text" list="provinceList" placeholder="เช่น ชลบุรี" class="mt-0.5 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-emerald-300 focus:border-emerald-400 outline-none">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="text-align:right;">
+            <span style="font-size:0.75rem; color:var(--text-muted); display:block;">ข้อมูลขาวดำ (AI Bitmap)</span>
+            <span id="telemetry-msg" style="font-size:0.78rem; color:var(--text-secondary); display:block;">พร้อมทำงาน</span>
+            <span id="bw-glyph-info" class="bw-glyph-chip tabular" hidden>ขาวดำ: 0 หลัก</span>
+          </div>
+          <canvas id="roi-thumb" class="roi-thumb" width="272" height="124"></canvas>
         </div>
       </div>
 
-      <div id="ownerInfoBox" class="hidden bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 text-xs space-y-1"></div>
-
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button onclick="saveScanRecord('เข้า')" class="py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/50 text-sky-300 font-extrabold text-xs">
-          บันทึก: รถเข้า (IN)
-        </button>
-        <button onclick="saveScanRecord('ออก')" class="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-extrabold text-xs">
-          บันทึก: รถออก (OUT)
-        </button>
+      <div class="controls-grid">
+        <button type="button" id="btn-toggle-cam" class="btn btn-primary"><span id="lbl-toggle-cam">เปิดกล้องสแกน</span></button>
+        <button type="button" id="btn-snap-now" class="btn" disabled><span id="lbl-snap-now">📸 กดชัตเตอร์สแกน</span></button>
+        <button type="button" id="btn-upload-img" class="btn"><span>อัปโหลดรูป</span></button>
+        <button type="button" id="btn-sim-car" class="btn"><span>จำลองรถผ่าน</span></button>
       </div>
-    </div>
+      <input type="file" id="file-picker" accept="image/*" class="sr-only" />
+    </section>
+
+    <section class="bento-card">
+      <div class="section-head">
+        <h2 class="section-title">รายการบันทึกทะเบียน</h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button type="button" id="btn-sync-now" class="btn btn-sm"><span id="lbl-sync-time" class="tabular">ซิงก์ LIVE</span></button>
+          <button type="button" id="btn-export-csv" class="btn btn-primary btn-sm">ส่งออก CSV</button>
+          <button type="button" id="btn-clear-all" class="btn btn-danger btn-sm">ล้างทั้งหมด</button>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi-card"><span class="kpi-title">ตรวจพบทั้งหมด</span><span id="kpi-total" class="kpi-num tabular">0</span></div>
+        <div class="kpi-card"><span class="kpi-title">ส่งเข้า Sheets แล้ว</span><span id="kpi-synced" class="kpi-num tabular" style="color:var(--status-ok);">0</span></div>
+        <div class="kpi-card"><span class="kpi-title">ความแม่นยำเฉลี่ย</span><span id="kpi-avg" class="kpi-num tabular">—</span></div>
+      </div>
+
+      <div class="filter-toolbar">
+        <input type="search" id="search-input" class="input-box" placeholder="ค้นหาเลขทะเบียน เช่น 1กข, 8899..." />
+        <div class="chip-group">
+          <button type="button" class="filter-chip is-active" data-filter="all">ทั้งหมด</button>
+          <button type="button" class="filter-chip" data-filter="synced">ส่งเข้า Sheets แล้ว</button>
+          <button type="button" class="filter-chip" data-filter="unsynced">รอส่ง / ในเครื่อง</button>
+        </div>
+      </div>
+
+      <div id="log-feed" class="log-feed"></div>
+    </section>
   </main>
 
-  <!-- TAB 2: LOGS -->
-  <section id="view-logs" class="hidden flex-1 flex flex-col p-3 gap-2.5 max-w-lg w-full mx-auto">
-    <div class="flex justify-between items-center">
-      <h2 class="text-xs font-extrabold text-slate-300">ประวัติการบันทึกเข้า-ออก</h2>
-      <div class="flex gap-1.5">
-        <button onclick="exportLogsCSV()" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">Export CSV</button>
-        <button onclick="clearLogs()" class="px-2.5 py-1 rounded-lg bg-rose-600/20 border border-rose-500/40 text-rose-300 text-[11px] font-bold">ล้างประวัติ</button>
+  <div id="settings-drawer" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer-panel">
+      <div class="section-head">
+        <h2 class="section-title">ตั้งค่าระบบ</h2>
+        <button type="button" id="btn-close-settings" class="btn btn-sm">ปิด</button>
+      </div>
+      <div class="field-block">
+        <div class="field-label"><span>Google Sheet (LIVE Sync)</span><span id="cfg-sheet-badge" class="tag-badge tag-local">รอใส่ URL</span></div>
+        <span id="cfg-sheet-hint" class="field-hint">กำหนดลิงก์ Web App URL ที่ตัวแปร DEFAULT_GOOGLE_SHEET_URL ในไฟล์บน GitHub</span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
+        <button type="button" id="btn-save-settings" class="btn btn-primary">บันทึก</button>
+        <button type="button" id="btn-test-sheets" class="btn">ทดสอบส่ง</button>
+      </div>
+      <div class="field-block">
+        <div class="field-label"><span>สิทธิ์ Admin (สำหรับลบข้อมูล)</span><span id="drawer-admin-status" class="tag-badge tag-local">ล็อกอยู่</span></div>
+        <button type="button" id="btn-drawer-admin-toggle" class="btn btn-sm">ปลดล็อกสิทธิ์ Admin</button>
+      </div>
+      <div class="field-block"><label class="field-label">หน่วงเวลาบันทึกซ้ำ (Cooldown) <span id="lbl-cooldown-val" class="tabular">30 วินาที</span></label><input type="range" id="cfg-cooldown" min="5" max="120" step="5" value="30" /></div>
+      <div class="field-block"><label class="field-label">ขนาดกรอบป้ายขั้นต่ำ (ระยะกดชัตเตอร์) <span id="lbl-plate-dist-val" class="tabular">28%</span></label><input type="range" id="cfg-plate-dist" min="18" max="55" step="2" value="28" /></div>
+      <div class="field-block"><label class="field-label">ความถี่ค้นหากรอบป้าย <span id="lbl-interval-val" class="tabular">0.3 วินาที</span></label><input type="range" id="cfg-interval" min="0.2" max="2.0" step="0.1" value="0.3" /></div>
+      <div class="field-block"><label class="field-label">ความไวตรวจจับการเคลื่อนไหว <span id="lbl-motion-val" class="tabular">2%</span></label><input type="range" id="cfg-motion" min="1" max="12" step="1" value="2" /></div>
+      <div class="field-block"><label class="field-label">เกณฑ์ความแม่นยำขั้นต่ำ <span id="lbl-conf-val" class="tabular">40%</span></label><input type="range" id="cfg-conf" min="20" max="90" step="5" value="40" /></div>
+      <label class="toggle-row"><span>ยืนยันผลตรงกันหลายเฟรม (Multi-Frame Vote)</span><input type="checkbox" id="cfg-double-confirm" /></label>
+      <label class="toggle-row"><span>สแกนเต็มหน้าจอกล้อง</span><input type="checkbox" id="cfg-full-frame" /></label>
+      <label class="toggle-row"><span>กันเอียงเกิน 15°</span><input type="checkbox" id="cfg-tilt-guard" checked /></label>
+      <label class="toggle-row"><span>แสดงกรอบนำสายตา</span><input type="checkbox" id="cfg-roi" checked /></label>
+      <label class="toggle-row"><span>เสียงแจ้งเตือนเมื่อบันทึก</span><input type="checkbox" id="cfg-sound" checked /></label>
+    </div>
+  </div>
+
+  <div id="modal-edit" class="modal-overlay" hidden>
+    <div class="modal-box">
+      <div class="section-head"><h3>แก้ไขเลขทะเบียน</h3><button type="button" id="btn-edit-close" class="btn btn-sm">ปิด</button></div>
+      <input type="text" id="input-edit-plate" class="input-box" style="margin-bottom:12px;" />
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <button type="button" id="btn-edit-cancel" class="btn">ยกเลิก</button>
+        <button type="button" id="btn-edit-save" class="btn btn-primary">บันทึก</button>
       </div>
     </div>
-    <div id="logsContainer" class="space-y-2 pb-6"></div>
-  </section>
+  </div>
 
-  <!-- TAB 3: DATABASE & SETTINGS -->
-  <section id="view-db" class="hidden flex-1 flex flex-col p-3 gap-3 max-w-lg w-full mx-auto">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
-      <label class="text-[11px] font-bold text-slate-300">Google Apps Script Web App URL (ซิงก์ 2 ทาง)</label>
-      <div class="flex gap-1.5">
-        <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/AKfycbxKyYjjTu0K9kP-tIKwoYovNB5RSRy30dknG3YbpwkUBM3cb3astfTX8cf7qDwcFT-_/exec" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none">
-        <button onclick="saveGasUrl()" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs">บันทึก</button>
-      </div>
+  <div id="modal-clear" class="modal-overlay" hidden>
+    <div class="modal-box">
+      <h3>ยืนยันล้างข้อมูลทั้งหมด</h3>
+      <p style="color:var(--text-secondary); font-size:0.9rem;">การลบจะส่งผลถึงฐานข้อมูล Google Sheet ทันที (เฉพาะผู้ดูแลระบบ Admin)</p>
+      <button type="button" id="btn-clear-confirm" class="btn btn-danger" style="width:100%; margin-bottom:8px;">ยืนยันลบทั้งหมด</button>
+      <button type="button" id="btn-clear-cancel" class="btn" style="width:100%;">ยกเลิก</button>
     </div>
+  </div>
 
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
-      <h3 class="text-xs font-extrabold text-emerald-400">เพิ่มทะเบียนรถในฐานข้อมูล</h3>
-      <div class="grid grid-cols-2 gap-2">
-        <input id="dbPlate" type="text" placeholder="ทะเบียน (เช่น 1กก 1234)" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-        <input id="dbProv" type="text" list="provinceList" placeholder="จังหวัด" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-        <input id="dbOwner" type="text" placeholder="ชื่อผู้ขับ / เจ้าของ" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-        <input id="dbDept" type="text" placeholder="สังกัด / ประเภทรถ" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-      </div>
-      <div class="flex gap-2">
-        <select id="dbStatus" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-bold">
-          <option value="อนุญาต">อนุญาต (VIP/พนักงาน)</option>
-          <option value="ผู้มาติดต่อ">ผู้มาติดต่อ (Visitor)</option>
-          <option value="เฝ้าระวัง">เฝ้าระวัง (Blacklist)</option>
-        </select>
-        <button onclick="addVehicleDB()" class="flex-1 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-extrabold text-xs">+ เพิ่มข้อมูลรถ</button>
-      </div>
+  <div id="modal-admin" class="modal-overlay" hidden>
+    <div class="modal-box">
+      <form id="form-admin-auth">
+        <div class="section-head"><h3>รหัสผ่าน ADMIN</h3><button type="button" id="btn-admin-close" class="btn btn-sm">ปิด</button></div>
+        <input type="password" id="input-admin-password" class="input-box" placeholder="กรอกรหัสผ่าน Admin Secret..." required />
+        <div id="admin-auth-hint" class="field-hint" style="margin:8px 0;">ตรวจสอบกับ ADMIN_PASSWORD ใน Google Apps Script</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <button type="button" id="btn-admin-cancel" class="btn">ยกเลิก</button>
+          <button type="submit" id="btn-admin-submit" class="btn btn-primary">ยืนยัน</button>
+        </div>
+      </form>
     </div>
+  </div>
 
-    <input id="dbSearch" type="text" oninput="renderDB()" placeholder="ค้นหาทะเบียน, จังหวัด, ชื่อ..." class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs outline-none">
-    <div id="dbContainer" class="space-y-2 pb-6"></div>
-  </section>
+  <div id="modal-pwa" class="modal-overlay" hidden>
+    <div class="modal-box">
+      <div class="section-head"><h3>ติดตั้งแอปบนหน้าจอหลัก</h3><button type="button" id="btn-pwa-close" class="btn btn-sm">ปิด</button></div>
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+        <img id="pwa-icon-preview" width="56" height="56" alt="ไอคอนแอป ALPR" style="border-radius:12px;" />
+        <p style="margin:0; font-size:0.86rem; color:var(--text-secondary);">กดปุ่มแชร์ (Safari) หรือเมนูจุด 3 จุด (Chrome) แล้วเลือก <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></p>
+      </div>
+      <button type="button" id="btn-pwa-ok" class="btn btn-primary" style="width:100%;">เข้าใจแล้ว</button>
+    </div>
+  </div>
 
-  <datalist id="provinceList"></datalist>
+  <div id="oled-screen" class="oled-screen" hidden>
+    <div id="oled-time" class="oled-time tabular">00:00:00</div>
+    <div id="oled-summary">ตรวจพบแล้ว 0 คัน</div>
+    <span style="font-size:0.82rem; color:#64748b; margin-top:8px;">แตะหน้าจอเพื่อกลับสู่หน้าหลัก</span>
+  </div>
+
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <canvas id="work-canvas" hidden></canvas>
+  <canvas id="part-left-canvas" hidden></canvas>
+  <canvas id="part-right-canvas" hidden></canvas>
+  <canvas id="single-char-canvas" width="64" height="80" hidden></canvas>
+  <canvas id="yolo-canvas" width="320" height="320" hidden></canvas>
+  <canvas id="detect-canvas" width="240" height="180" hidden></canvas>
+  <canvas id="motion-canvas" width="64" height="48" hidden></canvas>
 
   <script>
-    // ================= CONFIG & STATE =================
-    const YOLO_MODEL_URL = 'https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx';
+    // =========================================================================
+    // ตั้งค่า Google Apps Script Web App URL และโมเดล YOLOv8 ที่จุดเดียวบน GitHub
+    // =========================================================================
+    const DEFAULT_GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxKyYjjTu0K9kP-tIKwoYovNB5RSRy30dknG3YbpwkUBM3cb3astfTX8cf7qDwcFT-_/exec";
+    const YOLO_MODEL_URL = "https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx";
     const YOLO_INPUT_SIZE = 320;
     const YOLO_CONF_THRESH = 0.45;
     const YOLO_IOU_THRESH = 0.45;
 
-    const THAI_PROVINCES = [
-      "กรุงเทพมหานคร","กระบี่","กาญจนบุรี","กาฬสินธุ์","กำแพงเพชร","ขอนแก่น","จันทบุรี","ฉะเชิงเทรา","ชลบุรี","ชัยนาท",
-      "ชัยภูมิ","ชุมพร","เชียงราย","เชียงใหม่","ตรัง","ตราด","ตาก","นครนายก","นครปฐม","นครพนม","นครราชสีมา","นครศรีธรรมราช",
-      "นครสวรรค์","นนทบุรี","นราธิวาส","น่าน","บึงกาฬ","บุรีรัมย์","ปทุมธานี","ประจวบคีรีขันธ์","ปราจีนบุรี","ปัตตานี",
-      "พระนครศรีอยุธยา","พะเยา","พังงา","พัทลุง","พิจิตร","พิษณุโลก","เพชรบุรี","เพชรบูรณ์","แพร่","ภูเก็ต","มหาสารคาม",
-      "มุกดาหาร","แม่ฮ่องสอน","ยโสธร","ยะลา","ร้อยเอ็ด","ระนอง","ระยอง","ราชบุรี","ลพบุรี","ลำปาง","ลำพูน","เลย","ศรีสะเกษ",
-      "สกลนคร","สงขลา","สตูล","สมุทรปราการ","สมุทรสงคราม","สมุทรสาคร","สระแก้ว","สระบุรี","สิงห์บุรี","สุโขทัย","สุพรรณบุรี",
-      "สุราษฎร์ธานี","สุรินทร์","หนองคาย","หนองบัวลำภู","อ่างทอง","อำนาจเจริญ","อุดรธานี","อุตรดิตถ์","อุทัยธานี","อุบลราชธานี"
-    ];
-
-    let yoloSession = null;
-    let ocrWorker = null;
-    let videoStream = null;
-    let facingMode = 'environment';
-    let autoShutter = true;
-    let isProcessing = false;
-    let lastAutoTime = 0;
-    let stableDetections = 0;
-    let lastBestBox = null;
-    let torchOn = false;
-
-    let vehicleDB = JSON.parse(localStorage.getItem('alpr_db_v2') || '[]');
-    let scanLogs = JSON.parse(localStorage.getItem('alpr_logs_v2') || '[]');
-    let gasUrl = localStorage.getItem('alpr_gas_url') || '';
-
-    // Offscreen Canvases
-    const capCanvas = document.createElement('canvas');
-    const capCtx = capCanvas.getContext('2d', { willReadFrequently: true });
-    const yoloCanvas = document.createElement('canvas');
-    yoloCanvas.width = YOLO_INPUT_SIZE;
-    yoloCanvas.height = YOLO_INPUT_SIZE;
-    const yoloCtx = yoloCanvas.getContext('2d', { willReadFrequently: true });
-
-    // ================= INITIALIZATION =================
-    window.addEventListener('DOMContentLoaded', async () => {
-      const dl = document.getElementById('provinceList');
-      THAI_PROVINCES.forEach(p => {
-        const opt = document.createElement('option');
-        opt.value = p;
-        dl.appendChild(opt);
-      });
-      document.getElementById('gasUrlInput').value = gasUrl;
-      renderDB();
-      renderLogs();
-
-      await startCamera();
-      initYoloModel();
-      initOCR();
-      if (gasUrl) syncFromCloud();
-    });
-
-    async function initYoloModel() {
-      const badge = document.getElementById('yoloBadge');
-      try {
-        ort.env.wasm.numThreads = 1;
-        yoloSession = await ort.InferenceSession.create(YOLO_MODEL_URL, {
-          executionProviders: ['wasm'],
-          graphOptimizationLevel: 'all'
-        });
-        badge.textContent = 'YOLOv8 Ready';
-        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
-      } catch (err) {
-        console.error('YOLO Load Error:', err);
-        badge.textContent = 'AI Fallback';
-        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40';
-      }
+    function getConfiguredSheetUrl() {
+      const url = String(DEFAULT_GOOGLE_SHEET_URL || "").trim();
+      return (!url || url.includes("YOUR_SCRIPT_ID")) ? "" : url;
     }
 
-    async function initOCR() {
-      const badge = document.getElementById('ocrBadge');
-      try {
-        ocrWorker = await Tesseract.createWorker('tha+eng', 1, {
-          logger: () => {}
-        });
-        await ocrWorker.setParameters({
-          tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT
-        });
-        badge.textContent = 'OCR Ready';
-        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
-      } catch (err) {
-        console.error('OCR Init Error:', err);
-        badge.textContent = 'OCR Error';
+    (() => {
+      const KEYS = {
+        SETTINGS: "alpr_vision_settings_v16",
+        LOGS: "alpr_vision_logs_v5",
+        ADMIN_SESSION: "alpr_admin_secret_session_v1"
+      };
+      const SHEET_POLL_INTERVAL_MS = 6000;
+      const OFFLINE_RETRY_INTERVAL_MS = 10000;
+      const ZOOM_LEVELS = [1.0, 1.5, 2.0];
+      const THAI_PLATE_CONSONANTS = "กขฃคฅฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ";
+      const THAI_PROVINCES = new Set([
+        "กรุงเทพมหานคร", "กรุงเทพ", "กทม", "กระบี่", "กาญจนบุรี", "กาฬสินธุ์", "กำแพงเพชร",
+        "ขอนแก่น", "จันทบุรี", "ฉะเชิงเทรา", "ชลบุรี", "ชัยนาท", "ชัยภูมิ", "ชุมพร",
+        "เชียงราย", "เชียงใหม่", "ตรัง", "ตราด", "ตาก", "นครนายก", "นครปฐม",
+        "นครพนม", "นครราชสีมา", "นครศรีธรรมราช", "นครสวรรค์", "นนทบุรี", "นราธิวาส", "น่าน",
+        "บึงกาฬ", "บุรีรัมย์", "ปทุมธานี", "ประจวบคีรีขันธ์", "ปราจีนบุรี", "ปัตตานี", "พระนครศรีอยุธยา",
+        "อยุธยา", "พะเยา", "พังงา", "พัทลุง", "พิจิตร", "พิษณุโลก", "เพชรบุรี",
+        "เพชรบูรณ์", "แพร่", "ภูเก็ต", "มหาสารคาม", "มุกดาหาร", "แม่ฮ่องสอน", "ยโสธร",
+        "ยะลา", "ร้อยเอ็ด", "ระนอง", "ระยอง", "ราชบุรี", "ลพบุรี", "ลำปาง",
+        "ลำพูน", "เลย", "ศรีสะเกษ", "สกลนคร", "สงขลา", "สตูล", "สมุทรปราการ",
+        "สมุทรสงคราม", "สมุทรสาคร", "สระแก้ว", "สระบุรี", "สิงห์บุรี", "สุโขทัย", "สุพรรณบุรี",
+        "สุราษฎร์ธานี", "สุรินทร์", "หนองคาย", "หนองบัวลำภู", "อ่างทอง", "อำนาจเจริญ", "อุดรธานี",
+        "อุตรดิตถ์", "อุทัยธานี", "อุบลราชธานี", "เบตง", "THAILAND"
+      ]);
+
+      const state = {
+        webhookUrl: getConfiguredSheetUrl(),
+        cooldownSec: 30,
+        minPlateWidthPct: 28,
+        intervalSec: 0.3,
+        motionThresholdPct: 2,
+        minConfidence: 40,
+        doubleFrameConfirm: false,
+        fullFrameScan: false,
+        guardTiltLock: true,
+        showRoi: true,
+        soundEnabled: true,
+
+        isScanning: false,
+        isProcessing: false,
+        isSyncingSheet: false,
+        jobSeq: 0,
+        plateLockStreak: 0,
+        resumePreviewTimer: null,
+        stopwatchTimer: null,
+        ocrInitPromise: null,
+
+        yoloSession: null,
+        yoloReady: false,
+        isYoloRunning: false,
+        lastYoloDet: null,
+        lastYoloDetTs: 0,
+
+        stream: null,
+        torchOn: false,
+        zoomIdx: 0,
+        hardwareZoomSupported: false,
+        scanTimer: null,
+        sheetPollTimer: null,
+        offlineRetryTimer: null,
+        oledTimer: null,
+        wakeLock: null,
+
+        adminPassword: "",
+        pendingAdminAction: null,
+
+        hasOrientationSensor: false,
+        currentTiltDeg: 0,
+        signedTiltDeg: 0,
+        isPhoneLowered: false,
+
+        engWorker: null,
+        thaWorker: null,
+        ocrReady: false,
+
+        prevMotionData: null,
+        candidateVotes: [],
+        recentPlates: new Map(),
+        logs: [],
+        activeFilter: "all",
+        editingId: null,
+        deferredInstallPrompt: null,
+        simIdx: 0,
+        toastTimeout: null
+      };
+
+      const DEMO_PLATES = [
+        { plate: "5กข2662", conf: 94.2, type: "รถยนต์", rows: ["5กข 2662"] },
+        { plate: "ฆษ8822", conf: 92.5, type: "รถยนต์", rows: ["ฆษ 8822"] },
+        { plate: "32-0394", conf: 91.8, type: "รถบรรทุก / ป้ายเหลือง", rows: ["32-0394"] },
+        { plate: "1กธ9586", conf: 93.4, type: "รถจักรยานยนต์", rows: ["1กธ", "9586"] },
+        { plate: "สยท222", conf: 95.1, type: "รถจักรยานยนต์", rows: ["สยท", "222"] }
+      ];
+
+      const el = {
+        pillWakeLock: document.getElementById("pill-wakelock"), lblWakeLock: document.getElementById("lbl-wakelock"),
+        pillSheets: document.getElementById("pill-sheets"), lblSheets: document.getElementById("lbl-sheets"),
+        btnInstallPwa: document.getElementById("btn-install-pwa"), btnAdminBadge: document.getElementById("btn-admin-badge"),
+        lblAdminBadge: document.getElementById("lbl-admin-badge"), btnOpenSettings: document.getElementById("btn-open-settings"),
+        settingsDrawer: document.getElementById("settings-drawer"), btnCloseSettings: document.getElementById("btn-close-settings"),
+        viewportBox: document.getElementById("viewport-box"), hudCamStatus: document.getElementById("hud-cam-status"),
+        hudTiltStatus: document.getElementById("hud-tilt-status"), hudYoloStatus: document.getElementById("hud-yolo-status"),
+        hudOcrStatus: document.getElementById("hud-ocr-status"),
+        video: document.getElementById("camera-video"), previewImg: document.getElementById("preview-image"),
+        roiOverlay: document.getElementById("roi-overlay"), roiFrame: document.getElementById("roi-frame"),
+        levelHorizonLine: document.getElementById("level-horizon-line"), roiCaption: document.getElementById("roi-caption"),
+        motionMeterFill: document.getElementById("motion-meter-fill"),
+        livePlateBox: document.getElementById("live-plate-box"), livePlateTag: document.getElementById("live-plate-tag"),
+        shutterFlash: document.getElementById("shutter-flash"),
+        shutterBanner: document.getElementById("shutter-banner"), shutterBannerText: document.getElementById("shutter-banner-text"),
+        btnViewportShutter: document.getElementById("btn-viewport-shutter"),
+        viewportCover: document.getElementById("viewport-cover"),
+        ocrBanner: document.getElementById("ocr-banner"), ocrProgressLabel: document.getElementById("ocr-progress-label"),
+        ocrProgressPct: document.getElementById("ocr-progress-pct"), ocrProgressBar: document.getElementById("ocr-progress-bar"),
+        latestPlateBadge: document.getElementById("latest-plate-badge"), latestPlateType: document.getElementById("latest-plate-type"),
+        telemetryMsg: document.getElementById("telemetry-msg"), bwGlyphInfo: document.getElementById("bw-glyph-info"),
+        roiThumb: document.getElementById("roi-thumb"), workCanvas: document.getElementById("work-canvas"),
+        partLeftCanvas: document.getElementById("part-left-canvas"), partRightCanvas: document.getElementById("part-right-canvas"),
+        singleCharCanvas: document.getElementById("single-char-canvas"), yoloCanvas: document.getElementById("yolo-canvas"),
+        detectCanvas: document.getElementById("detect-canvas"), motionCanvas: document.getElementById("motion-canvas"),
+        btnZoom: document.getElementById("btn-zoom"), btnTorch: document.getElementById("btn-torch"), lblTorch: document.getElementById("lbl-torch"),
+        btnToggleCam: document.getElementById("btn-toggle-cam"), lblToggleCam: document.getElementById("lbl-toggle-cam"),
+        btnSnapNow: document.getElementById("btn-snap-now"), lblSnapNow: document.getElementById("lbl-snap-now"),
+        btnUploadImg: document.getElementById("btn-upload-img"),
+        btnSimCar: document.getElementById("btn-sim-car"), btnCoverStart: document.getElementById("btn-cover-start"),
+        btnCoverUpload: document.getElementById("btn-cover-upload"), btnCoverSim: document.getElementById("btn-cover-sim"),
+        filePicker: document.getElementById("file-picker"), btnOledDim: document.getElementById("btn-oled-dim"),
+        oledScreen: document.getElementById("oled-screen"), oledTime: document.getElementById("oled-time"), oledSummary: document.getElementById("oled-summary"),
+        kpiTotal: document.getElementById("kpi-total"), kpiSynced: document.getElementById("kpi-synced"), kpiAvg: document.getElementById("kpi-avg"),
+        searchInput: document.getElementById("search-input"), filterChips: document.querySelectorAll(".filter-chip"),
+        logFeed: document.getElementById("log-feed"), btnSyncNow: document.getElementById("btn-sync-now"), lblSyncTime: document.getElementById("lbl-sync-time"),
+        btnExportCsv: document.getElementById("btn-export-csv"), btnClearAll: document.getElementById("btn-clear-all"),
+        cfgSheetBadge: document.getElementById("cfg-sheet-badge"), cfgSheetHint: document.getElementById("cfg-sheet-hint"),
+        drawerAdminStatus: document.getElementById("drawer-admin-status"), btnDrawerAdminToggle: document.getElementById("btn-drawer-admin-toggle"),
+        cfgCooldown: document.getElementById("cfg-cooldown"), lblCooldownVal: document.getElementById("lbl-cooldown-val"),
+        cfgPlateDist: document.getElementById("cfg-plate-dist"), lblPlateDistVal: document.getElementById("lbl-plate-dist-val"),
+        cfgInterval: document.getElementById("cfg-interval"), lblIntervalVal: document.getElementById("lbl-interval-val"),
+        cfgMotion: document.getElementById("cfg-motion"), lblMotionVal: document.getElementById("lbl-motion-val"),
+        cfgConf: document.getElementById("cfg-conf"), lblConfVal: document.getElementById("lbl-conf-val"),
+        cfgDoubleConfirm: document.getElementById("cfg-double-confirm"), cfgFullFrame: document.getElementById("cfg-full-frame"),
+        cfgTiltGuard: document.getElementById("cfg-tilt-guard"), cfgRoi: document.getElementById("cfg-roi"), cfgSound: document.getElementById("cfg-sound"),
+        btnSaveSettings: document.getElementById("btn-save-settings"), btnTestSheets: document.getElementById("btn-test-sheets"),
+        modalEdit: document.getElementById("modal-edit"), inputEditPlate: document.getElementById("input-edit-plate"),
+        btnEditClose: document.getElementById("btn-edit-close"), btnEditCancel: document.getElementById("btn-edit-cancel"), btnEditSave: document.getElementById("btn-edit-save"),
+        modalClear: document.getElementById("modal-clear"), btnClearCancel: document.getElementById("btn-clear-cancel"), btnClearConfirm: document.getElementById("btn-clear-confirm"),
+        modalAdmin: document.getElementById("modal-admin"), formAdminAuth: document.getElementById("form-admin-auth"),
+        inputAdminPassword: document.getElementById("input-admin-password"), adminAuthHint: document.getElementById("admin-auth-hint"),
+        btnAdminClose: document.getElementById("btn-admin-close"), btnAdminCancel: document.getElementById("btn-admin-cancel"), btnAdminSubmit: document.getElementById("btn-admin-submit"),
+        modalPwa: document.getElementById("modal-pwa"), btnPwaClose: document.getElementById("btn-pwa-close"), btnPwaOk: document.getElementById("btn-pwa-ok"),
+        pwaIconPreview: document.getElementById("pwa-icon-preview"),
+        toastStack: document.getElementById("toast-stack")
+      };
+
+      // =======================================================================
+      // 1. สร้างไอคอน PWA อัตโนมัติ
+      // =======================================================================
+      function setupPwaManifestAndIcons() {
+        try {
+          const c = document.createElement("canvas");
+          c.width = 192; c.height = 192;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#0f1417";
+          ctx.beginPath(); ctx.roundRect(0, 0, 192, 192, 40); ctx.fill();
+          ctx.strokeStyle = "#2dd4bf"; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.roundRect(14, 14, 164, 164, 30); ctx.stroke();
+          ctx.fillStyle = "#f8fafc";
+          ctx.beginPath(); ctx.roundRect(30, 56, 132, 80, 14); ctx.fill();
+          ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.roundRect(34, 60, 124, 72, 10); ctx.stroke();
+          ctx.fillStyle = "#0f172a";
+          ctx.font = "bold 28px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("กข 8899", 96, 104);
+          ctx.fillStyle = "#f43f5e";
+          ctx.beginPath(); ctx.arc(154, 38, 10, 0, Math.PI * 2); ctx.fill();
+
+          const iconUrl = c.toDataURL("image/png");
+          document.getElementById("pwa-apple-icon").href = iconUrl;
+          document.getElementById("pwa-favicon").href = iconUrl;
+          if (el.pwaIconPreview) el.pwaIconPreview.src = iconUrl;
+
+          const manifest = {
+            name: "Thai ALPR Vision",
+            short_name: "ALPR Cam",
+            start_url: ".",
+            display: "standalone",
+            background_color: "#0f1417",
+            theme_color: "#0f1417",
+            icons: [{ src: iconUrl, sizes: "192x192", type: "image/png" }]
+          };
+          const mBlob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+          document.getElementById("pwa-manifest").href = URL.createObjectURL(mBlob);
+        } catch (_) {}
       }
-    }
 
-    // ================= CAMERA & LIVE DETECTION LOOP =================
-    async function startCamera() {
-      if (videoStream) videoStream.getTracks().forEach(t => t.stop());
-      const video = document.getElementById('video');
-      try {
-        videoStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: facingMode },
-            width: { ideal: 1280 },
-            height: { ideal: 960 }
-          },
-          audio: false
-        });
-        video.srcObject = videoStream;
-        await video.play();
+      // =======================================================================
+      // 2. จัดรูปแบบทะเบียนไทยและ Utilities
+      // =======================================================================
+      function nowTimestamp(d = new Date()) {
+        const p = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      }
 
-        // Check Zoom & Torch Capabilities
-        const track = videoStream.getVideoTracks()[0];
-        const caps = track.getCapabilities ? track.getCapabilities() : {};
-        const zoomWrap = document.getElementById('zoomWrap');
-        if (caps.zoom) {
-          zoomWrap.classList.remove('hidden');
-          const zr = document.getElementById('zoomRange');
-          zr.min = caps.zoom.min || 1;
-          zr.max = Math.min(caps.zoom.max || 4, 5);
-          zr.step = caps.zoom.step || 0.1;
-          zr.value = 1;
-        } else {
-          zoomWrap.classList.add('hidden');
+      function classifyThaiPlateType(plate, isMoto2Row = false) {
+        if (!plate) return "ยานพาหนะ";
+        if (/^\d{2}-\d{4}$/.test(plate)) return "รถบรรทุก / ป้ายเหลือง";
+        if (/^[ก-ฮ]-\d{2,4}$/.test(plate)) return "ป้ายแดง";
+        if (isMoto2Row || /^[1-9]?[ก-ฮ]{3}\d{1,3}$/.test(plate)) return "รถจักรยานยนต์";
+        return "รถยนต์";
+      }
+
+      function isProvinceOrNoiseText(str) {
+        const compact = String(str || "").replace(/[^ก-ฮA-Za-z]/g, "").toUpperCase();
+        if (!compact) return false;
+        if (THAI_PROVINCES.has(compact)) return true;
+        for (const prov of THAI_PROVINCES) {
+          if (prov.length >= 4 && (compact.includes(prov) || (prov.includes(compact) && compact.length >= 4))) {
+            return true;
+          }
         }
-        document.getElementById('btnTorch').classList.toggle('hidden', !caps.torch);
-
-        requestAnimationFrame(detectionLoop);
-      } catch (e) {
-        document.getElementById('guideStatus').textContent = 'ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตสิทธิ์กล้อง';
+        return /[A-Za-z]{4,}/.test(String(str || ""));
       }
-    }
 
-    async function detectionLoop() {
-      const video = document.getElementById('video');
-      const overlay = document.getElementById('overlayCanvas');
-      if (video.readyState >= 2 && !document.getElementById('view-scan').classList.contains('hidden')) {
-        if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
-          overlay.width = video.videoWidth;
-          overlay.height = video.videoHeight;
+      function normalizeThaiPlateCandidate(str) {
+        if (!str) return "";
+        if (isProvinceOrNoiseText(str)) return "";
+        const cleaned = String(str).replace(/\s+/g, "").replace(/[–—]/g, "-");
+
+        const stdMatch = cleaned.match(/([1-9]?[ก-ฮ]{2,3}\d{1,4})/);
+        if (stdMatch) return stdMatch[1];
+
+        const redMatch = cleaned.match(/^([ก-ฮ])-?(\d{2,4})$/);
+        if (redMatch) return `${redMatch[1]}-${redMatch[2]}`;
+
+        const commDashMatch = cleaned.match(/(\d{2})[-.](\d{4})/);
+        if (commDashMatch) return `${commDashMatch[1]}-${commDashMatch[2]}`;
+
+        const digitsOnly = cleaned.replace(/\D/g, "");
+        if (/^\d{6}$/.test(digitsOnly)) {
+          return `${digitsOnly.slice(0, 2)}-${digitsOnly.slice(2)}`;
         }
-        const ctx = overlay.getContext('2d');
-        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        return "";
+      }
 
-        if (yoloSession && !isProcessing) {
-          const dets = await detectPlateYOLO(video);
-          if (dets.length > 0) {
-            const best = dets[0];
-            lastBestBox = best;
-            drawDetBox(ctx, best);
+      function cleanPlate(rawOrLines) {
+        const lines = Array.isArray(rawOrLines) ? rawOrLines : String(rawOrLines || "").split(/\r?\n/);
+        const kept = [];
+        for (const line of lines) {
+          if (isProvinceOrNoiseText(line)) continue;
+          const alnum = String(line || "")
+            .replace(/[–—]/g, "-")
+            .replace(/[^ก-ฮ0-9-]/g, "");
+          if (alnum) kept.push(alnum);
+        }
+        for (const tok of kept) {
+          const hit = normalizeThaiPlateCandidate(tok);
+          if (hit) return hit;
+        }
+        return normalizeThaiPlateCandidate(kept.join(""));
+      }
 
-            // Auto Shutter stability check (3 consecutive stable frames)
-            if (autoShutter && Date.now() - lastAutoTime > 3200 && best.score >= 0.60) {
-              stableDetections++;
-              document.getElementById('guideStatus').textContent = `ล็อกเป้าป้ายทะเบียน (${Math.round(best.score*100)}%)...`;
-              if (stableDetections >= 3) {
-                stableDetections = 0;
-                lastAutoTime = Date.now();
-                captureAndProcess(true, best);
+      function showToast(msg) {
+        el.toastStack.textContent = "";
+        const box = document.createElement("div");
+        box.className = "toast-item";
+        box.textContent = msg;
+        el.toastStack.appendChild(box);
+        if (state.toastTimeout) clearTimeout(state.toastTimeout);
+        state.toastTimeout = setTimeout(() => box.remove(), 3500);
+      }
+
+      function playBeep() {
+        if (!state.soundEnabled) return;
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new Ctx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.frequency.setValueAtTime(920, ctx.currentTime);
+          gain.gain.setValueAtTime(0.06, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(); osc.stop(ctx.currentTime + 0.15);
+        } catch (_) {}
+      }
+
+      function playShutterSoundAndVibrate() {
+        try {
+          if (navigator.vibrate) navigator.vibrate(40);
+        } catch (_) {}
+        if (!state.soundEnabled) return;
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new Ctx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(1450, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(320, ctx.currentTime + 0.065);
+          gain.gain.setValueAtTime(0.09, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.075);
+        } catch (_) {}
+      }
+
+      function triggerShutterFlash() {
+        el.shutterFlash.classList.add("is-flashing");
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            el.shutterFlash.classList.remove("is-flashing");
+          });
+        });
+      }
+
+      function startShutterStopwatch(t0, prefixText = "📸 จับภาพแล้ว • กำลังอ่าน") {
+        if (state.stopwatchTimer) clearInterval(state.stopwatchTimer);
+        el.shutterBanner.className = "shutter-status-banner tabular";
+        el.shutterBanner.hidden = false;
+        el.shutterBannerText.textContent = `${prefixText} (0.0s / <10s)`;
+        state.stopwatchTimer = setInterval(() => {
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          el.shutterBannerText.textContent = `${prefixText} (${sec}s / <10s)`;
+        }, 100);
+      }
+
+      function finishShutterStopwatch(msg, variant = "ok", autoHideMs = 2200) {
+        if (state.stopwatchTimer) {
+          clearInterval(state.stopwatchTimer);
+          state.stopwatchTimer = null;
+        }
+        el.shutterBanner.hidden = false;
+        el.shutterBanner.className = `shutter-status-banner tabular ${variant === "ok" ? "is-success" : "is-warn"}`;
+        el.shutterBannerText.textContent = msg;
+        if (autoHideMs > 0) {
+          setTimeout(() => {
+            if (!state.isProcessing) el.shutterBanner.hidden = true;
+          }, autoHideMs);
+        }
+      }
+
+      function captureAndFreezeShutterFrame(videoEl) {
+        const sw = videoEl.videoWidth || 0;
+        const sh = videoEl.videoHeight || 0;
+        if (!sw || !sh) return;
+        if (state.resumePreviewTimer) {
+          clearTimeout(state.resumePreviewTimer);
+          state.resumePreviewTimer = null;
+        }
+        const snapCanvas = document.createElement("canvas");
+        snapCanvas.width = sw;
+        snapCanvas.height = sh;
+        snapCanvas.getContext("2d").drawImage(videoEl, 0, 0, sw, sh);
+        el.previewImg.src = snapCanvas.toDataURL("image/jpeg", 0.92);
+        el.video.style.display = "none";
+        el.previewImg.style.display = "block";
+        el.roiOverlay.classList.add("is-hidden");
+        el.hudCamStatus.textContent = "SHUTTER CAPTURED";
+      }
+
+      function scheduleResumeLiveCamera(delayMs = 1700) {
+        if (state.resumePreviewTimer) clearTimeout(state.resumePreviewTimer);
+        state.resumePreviewTimer = setTimeout(() => {
+          if (state.isScanning && state.stream) {
+            el.previewImg.style.display = "none";
+            el.video.style.display = "block";
+            el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
+            el.hudCamStatus.textContent = "LIVE SCAN";
+          }
+        }, delayMs);
+      }
+
+      function withTimeout(promise, ms, fallbackVal) {
+        let timerId = null;
+        const timeoutPromise = new Promise((resolve) => {
+          timerId = setTimeout(() => resolve(fallbackVal), ms);
+        });
+        return Promise.race([promise, timeoutPromise]).finally(() => {
+          if (timerId) clearTimeout(timerId);
+        });
+      }
+
+      // =======================================================================
+      // 3. YOLOv8 ONNX Plate Detector (320x320) + Graceful Fallback
+      // =======================================================================
+      async function initYoloModel() {
+        try {
+          let waitCount = 0;
+          while (!window.ort && waitCount < 50) {
+            await new Promise((r) => setTimeout(r, 150));
+            waitCount++;
+          }
+          if (!window.ort) throw new Error("ไม่พบไลบรารี ONNX Runtime");
+
+          if (window.ort.env && window.ort.env.wasm) {
+            window.ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/";
+            window.ort.env.wasm.numThreads = 1;
+          }
+
+          state.yoloSession = await window.ort.InferenceSession.create(YOLO_MODEL_URL, {
+            executionProviders: ["wasm"],
+            graphOptimizationLevel: "all"
+          });
+          state.yoloReady = true;
+          el.hudYoloStatus.textContent = "YOLO: พร้อม";
+          el.hudYoloStatus.classList.add("yolo-ok");
+          return true;
+        } catch (err) {
+          console.warn("YOLO fallback mode:", err);
+          state.yoloReady = false;
+          el.hudYoloStatus.textContent = "YOLO: สำรอง";
+          return false;
+        }
+      }
+
+      function computeIoU(a, b) {
+        const x1 = Math.max(a.x, b.x);
+        const y1 = Math.max(a.y, b.y);
+        const x2 = Math.min(a.x + a.w, b.x + b.w);
+        const y2 = Math.min(a.y + a.h, b.y + b.h);
+        const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+        const union = a.w * a.h + b.w * b.h - inter;
+        return union > 0 ? inter / union : 0;
+      }
+
+      function applyNMS(boxes, iouThresh) {
+        boxes.sort((a, b) => b.score - a.score);
+        const kept = [];
+        while (boxes.length > 0) {
+          const cur = boxes.shift();
+          kept.push(cur);
+          boxes = boxes.filter((b) => computeIoU(cur, b) < iouThresh);
+        }
+        return kept;
+      }
+
+      async function detectPlateYOLO(sourceEl) {
+        if (!state.yoloReady || !state.yoloSession || state.isYoloRunning) return [];
+        const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || 0;
+        const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || 0;
+        if (!srcW || !srcH) return [];
+
+        state.isYoloRunning = true;
+        let tensor = null;
+        try {
+          const scale = Math.min(YOLO_INPUT_SIZE / srcW, YOLO_INPUT_SIZE / srcH);
+          const newW = Math.round(srcW * scale);
+          const newH = Math.round(srcH * scale);
+          const padX = Math.floor((YOLO_INPUT_SIZE - newW) / 2);
+          const padY = Math.floor((YOLO_INPUT_SIZE - newH) / 2);
+
+          const yctx = el.yoloCanvas.getContext("2d", { willReadFrequently: true });
+          yctx.fillStyle = "rgb(114,114,114)";
+          yctx.fillRect(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE);
+          yctx.drawImage(sourceEl, 0, 0, srcW, srcH, padX, padY, newW, newH);
+
+          const imgData = yctx.getImageData(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE).data;
+          const area = YOLO_INPUT_SIZE * YOLO_INPUT_SIZE;
+          const floatData = new Float32Array(3 * area);
+
+          for (let i = 0; i < area; i++) {
+            const p = i * 4;
+            floatData[i] = imgData[p] / 255.0;
+            floatData[i + area] = imgData[p + 1] / 255.0;
+            floatData[i + area * 2] = imgData[p + 2] / 255.0;
+          }
+
+          tensor = new window.ort.Tensor("float32", floatData, [1, 3, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE]);
+          const feeds = {};
+          feeds[state.yoloSession.inputNames[0]] = tensor;
+          const results = await state.yoloSession.run(feeds);
+          const output = results[state.yoloSession.outputNames[0]];
+          const data = output.data;
+          const numChannels = output.dims[1] || 5;
+          const numAnchors = output.dims[2] || 2100;
+
+          const candidates = [];
+          for (let i = 0; i < numAnchors; i++) {
+            let score = data[4 * numAnchors + i];
+            if (numChannels > 5) {
+              for (let c = 5; c < numChannels; c++) {
+                const s = data[c * numAnchors + i];
+                if (s > score) score = s;
               }
-            } else {
-              document.getElementById('guideStatus').textContent = `พบป้ายทะเบียน ${Math.round(best.score*100)}%`;
             }
+            if (score < YOLO_CONF_THRESH) continue;
+
+            let cx = data[0 * numAnchors + i];
+            let cy = data[1 * numAnchors + i];
+            let w = data[2 * numAnchors + i];
+            let h = data[3 * numAnchors + i];
+            if (Math.max(cx, cy, w, h) <= 1.5) {
+              cx *= YOLO_INPUT_SIZE;
+              cy *= YOLO_INPUT_SIZE;
+              w *= YOLO_INPUT_SIZE;
+              h *= YOLO_INPUT_SIZE;
+            }
+
+            const x1 = ((cx - w / 2) - padX) / scale;
+            const y1 = ((cy - h / 2) - padY) / scale;
+            const bw = w / scale;
+            const bh = h / scale;
+
+            const clampedX = Math.max(0, x1);
+            const clampedY = Math.max(0, y1);
+            const clampedW = Math.min(srcW - clampedX, bw - Math.max(0, -x1));
+            const clampedH = Math.min(srcH - clampedY, bh - Math.max(0, -y1));
+
+            if (clampedW > 8 && clampedH > 6) {
+              candidates.push({
+                x: clampedX,
+                y: clampedY,
+                w: clampedW,
+                h: clampedH,
+                score
+              });
+            }
+          }
+
+          return applyNMS(candidates, YOLO_IOU_THRESH);
+        } catch (err) {
+          console.warn("YOLO inference error:", err);
+          return [];
+        } finally {
+          if (tensor && typeof tensor.dispose === "function") {
+            try { tensor.dispose(); } catch (_) {}
+          }
+          state.isYoloRunning = false;
+        }
+      }
+
+      async function detectPlateUnified(sourceEl, sw, sh) {
+        if (state.yoloReady && state.yoloSession) {
+          const yoloBoxes = await detectPlateYOLO(sourceEl);
+          if (yoloBoxes.length > 0) {
+            const best = yoloBoxes[0];
+            const xNorm = best.x / sw;
+            const yNorm = best.y / sh;
+            const wNorm = best.w / sw;
+            const hNorm = best.h / sh;
+            const widthPct = Math.round(wNorm * 100);
+            const inTargetRange = widthPct >= state.minPlateWidthPct && widthPct <= 96 && hNorm >= 0.08;
+            const det = {
+              xNorm,
+              yNorm,
+              wNorm,
+              hNorm,
+              widthPct,
+              inTargetRange,
+              score: best.score,
+              detector: "yolo"
+            };
+            state.lastYoloDet = det;
+            state.lastYoloDetTs = Date.now();
+            return det;
+          }
+          return null;
+        }
+        return detectPlateCandidateInLiveFrame(sourceEl);
+      }
+
+      // =======================================================================
+      // 4. Real-Time Plate Range Detector & 24x32 B&W Bitmap Structural Verifier
+      // =======================================================================
+      function isLemonYellowCommercialPixel(r, g, b) {
+        return r > 155 && g > 142 && b < 105 && (r - b) > 75 && (r - g) < 52;
+      }
+
+      function detectPlateCandidateInLiveFrame(sourceEl) {
+        const dw = el.detectCanvas.width;
+        const dh = el.detectCanvas.height;
+        const dctx = el.detectCanvas.getContext("2d", { willReadFrequently: true });
+        dctx.drawImage(sourceEl, 0, 0, dw, dh);
+        const px = dctx.getImageData(0, 0, dw, dh).data;
+
+        const lum = new Uint8Array(dw * dh);
+        for (let p = 0, i = 0; p < lum.length; p++, i += 4) {
+          lum[p] = (px[i] * 90 + px[i + 1] * 145 + px[i + 2] * 21) >> 8;
+        }
+
+        const rowEnergy = new Float32Array(dh);
+        const colEnergy = new Float32Array(dw);
+        for (let y = 1; y < dh - 1; y++) {
+          let rScore = 0;
+          let sharpEdges = 0;
+          for (let x = 1; x < dw - 1; x++) {
+            const p = y * dw + x;
+            const i = p * 4;
+            const r = px[i], g = px[i + 1], b = px[i + 2];
+            const gx = Math.abs(lum[p + 1] - lum[p - 1]);
+            const isPlateTone = isLemonYellowCommercialPixel(r, g, b) ||
+              (r > 105 && g > 98 && b > 90 && Math.abs(r - b) < 95);
+            if (gx > 32) sharpEdges++;
+            if (isPlateTone && gx > 26) {
+              rScore += 1.6;
+              colEnergy[x] += 1.6;
+            }
+          }
+          rowEnergy[y] = sharpEdges > dw * 0.42 ? 0 : rScore;
+        }
+
+        const rowThresh = dw * 0.14;
+        let firstY = -1, lastY = -1;
+        for (let y = 4; y < dh - 4; y++) {
+          if (rowEnergy[y] >= rowThresh) {
+            if (firstY === -1) firstY = y;
+            lastY = y;
+          }
+        }
+        if (firstY === -1 || (lastY - firstY) < dh * 0.12) return null;
+
+        const colThresh = dh * 0.08;
+        let firstX = -1, lastX = -1;
+        for (let x = 4; x < dw - 4; x++) {
+          if (colEnergy[x] >= colThresh) {
+            if (firstX === -1) firstX = x;
+            lastX = x;
+          }
+        }
+        if (firstX === -1 || (lastX - firstX) < dw * 0.14) return null;
+
+        const wNorm = (lastX - firstX + 1) / dw;
+        const hNorm = (lastY - firstY + 1) / dh;
+        const aspect = wNorm / Math.max(0.05, hNorm);
+        if (aspect < 0.75 || aspect > 4.6) return null;
+
+        const widthPct = Math.round(wNorm * 100);
+        const inTargetRange = widthPct >= state.minPlateWidthPct && widthPct <= 96 && hNorm >= 0.13;
+
+        return {
+          xNorm: firstX / dw,
+          yNorm: firstY / dh,
+          wNorm,
+          hNorm,
+          widthPct,
+          inTargetRange,
+          detector: "gradient"
+        };
+      }
+
+      function updateLivePlateBoxOverlay(det, srcW = 0, srcH = 0) {
+        if (!det) {
+          el.livePlateBox.hidden = true;
+          return;
+        }
+
+        let leftPct = det.xNorm * 100;
+        let topPct = det.yNorm * 100;
+        let widthPct = det.wNorm * 100;
+        let heightPct = det.hNorm * 100;
+
+        // คำนวณชดเชยสัดส่วน object-fit: cover ของวิดีโอให้กรอบ YOLO ตรงตำแหน่งป้ายจริงบนทุกจอ
+        const boxW = el.viewportBox.clientWidth;
+        const boxH = el.viewportBox.clientHeight;
+        if (boxW > 0 && boxH > 0 && srcW > 0 && srcH > 0) {
+          const boxRatio = boxW / boxH;
+          const srcRatio = srcW / srcH;
+          if (Math.abs(boxRatio - srcRatio) > 0.02) {
+            if (srcRatio > boxRatio) {
+              const dispW = boxH * srcRatio;
+              const offX = (dispW - boxW) / 2;
+              leftPct = ((det.xNorm * dispW - offX) / boxW) * 100;
+              widthPct = ((det.wNorm * dispW) / boxW) * 100;
+            } else {
+              const dispH = boxW / srcRatio;
+              const offY = (dispH - boxH) / 2;
+              topPct = ((det.yNorm * dispH - offY) / boxH) * 100;
+              heightPct = ((det.hNorm * dispH) / boxH) * 100;
+            }
+          }
+        }
+
+        el.livePlateBox.hidden = false;
+        el.livePlateBox.style.left = `${Math.max(0, leftPct).toFixed(1)}%`;
+        el.livePlateBox.style.top = `${Math.max(0, topPct).toFixed(1)}%`;
+        el.livePlateBox.style.width = `${Math.min(100, widthPct).toFixed(1)}%`;
+        el.livePlateBox.style.height = `${Math.min(100, heightPct).toFixed(1)}%`;
+        el.livePlateBox.classList.toggle("is-out-of-range", !det.inTargetRange);
+
+        const aiTag = det.detector === "yolo" ? `YOLO ${Math.round((det.score || 0) * 100)}% • ` : "";
+        el.livePlateTag.textContent = det.inTargetRange
+          ? `🎯 ${aiTag}ระยะพอดี (${det.widthPct}%)`
+          : `🔍 ${aiTag}ขยับเข้าใกล้ (${det.widthPct}% / ${state.minPlateWidthPct}%)`;
+      }
+
+      function locatePlateRegionByGradient(wctx, w, h) {
+        const px = wctx.getImageData(0, 0, w, h).data;
+        const lum = new Uint8Array(w * h);
+        let lemonYellowTotal = 0;
+
+        for (let p = 0, i = 0; p < lum.length; p++, i += 4) {
+          const r = px[i], g = px[i + 1], b = px[i + 2];
+          if (isLemonYellowCommercialPixel(r, g, b)) lemonYellowTotal++;
+          lum[p] = (r * 90 + g * 145 + b * 21) >> 8;
+        }
+
+        const isLemonYellowPlate = lemonYellowTotal > (w * h) * 0.16;
+        const rowEnergy = new Float32Array(h);
+        const colEnergy = new Float32Array(w);
+
+        for (let y = 1; y < h - 1; y++) {
+          let rScore = 0;
+          let gravelTransitions = 0;
+          for (let x = 1; x < w - 1; x++) {
+            const p = y * w + x;
+            const i = p * 4;
+            const r = px[i], g = px[i + 1], b = px[i + 2];
+            const gx = Math.abs(lum[p + 1] - lum[p - 1]);
+            const isPlateTone = isLemonYellowPlate
+              ? isLemonYellowCommercialPixel(r, g, b)
+              : (r > 96 && g > 90 && b > 84 && Math.abs(r - b) < 98);
+
+            if (gx > 38) gravelTransitions++;
+            const wgt = (isPlateTone ? 1.0 : 0.15) + (gx > 28 ? 1.3 : 0);
+            rScore += wgt;
+            colEnergy[x] += wgt;
+          }
+          rowEnergy[y] = gravelTransitions > w * 0.34 ? rScore * 0.25 : rScore;
+        }
+
+        const rowThresh = w * 0.52;
+        let firstRow = -1, lastRow = -1;
+        for (let y = 0; y < h; y++) {
+          if (rowEnergy[y] >= rowThresh) {
+            if (firstRow === -1) firstRow = y;
+            lastRow = y;
+          }
+        }
+        const bestY0 = firstRow !== -1 ? firstRow : 0;
+        const bestY1 = lastRow !== -1 ? lastRow : h - 1;
+
+        const colThresh = h * 0.38;
+        let x0 = 0, x1 = w - 1;
+        while (x0 < w * 0.28 && colEnergy[x0] < colThresh) x0++;
+        while (x1 > w * 0.72 && colEnergy[x1] < colThresh) x1--;
+
+        const cw = x1 - x0 + 1;
+        const ch = bestY1 - bestY0 + 1;
+        if (cw < w * 0.42 || ch < h * 0.24) {
+          return { x: 0, y: 0, w, h, isLemonYellowPlate };
+        }
+        return { x: x0, y: bestY0, w: cw, h: ch, isLemonYellowPlate };
+      }
+
+      function applyLocalContrastAndSharpen(wctx, w, h) {
+        const imgData = wctx.getImageData(0, 0, w, h);
+        const px = imgData.data;
+        const total = w * h;
+        const gray = new Uint8Array(total);
+        let lemonYellowCount = 0;
+
+        for (let p = 0, i = 0; p < total; p++, i += 4) {
+          const r = px[i], g = px[i + 1], b = px[i + 2];
+          if (isLemonYellowCommercialPixel(r, g, b)) lemonYellowCount++;
+          gray[p] = (r * 115 + g * 125 + b * 16) >> 8;
+        }
+
+        const gridX = 4, gridY = 4;
+        const tileLow = new Float32Array(gridX * gridY);
+        const tileHigh = new Float32Array(gridX * gridY);
+
+        for (let ty = 0; ty < gridY; ty++) {
+          const y0 = Math.floor((ty * h) / gridY);
+          const y1 = Math.floor(((ty + 1) * h) / gridY);
+          for (let tx = 0; tx < gridX; tx++) {
+            const x0 = Math.floor((tx * w) / gridX);
+            const x1 = Math.floor(((tx + 1) * w) / gridX);
+            const hist = new Uint32Array(256);
+            let count = 0;
+            for (let y = y0; y < y1; y++) {
+              for (let x = x0; x < x1; x++) {
+                hist[gray[y * w + x]]++;
+                count++;
+              }
+            }
+            const lowT = count * 0.03;
+            const highT = count * 0.96;
+            let acc = 0, lv = 0, hv = 255;
+            for (let t = 0; t < 256; t++) {
+              acc += hist[t];
+              if (acc >= lowT) { lv = t; break; }
+            }
+            acc = 0;
+            for (let t = 0; t < 256; t++) {
+              acc += hist[t];
+              if (acc >= highT) { hv = t; break; }
+            }
+            const idx = ty * gridX + tx;
+            tileLow[idx] = lv;
+            tileHigh[idx] = Math.max(lv + 38, hv);
+          }
+        }
+
+        const stretched = new Uint8Array(total);
+        for (let y = 0; y < h; y++) {
+          const ty = Math.min(gridY - 1, Math.floor((y * gridY) / h));
+          for (let x = 0; x < w; x++) {
+            const tx = Math.min(gridX - 1, Math.floor((x * gridX) / w));
+            const idx = ty * gridX + tx;
+            const p = y * w + x;
+            const val = ((gray[p] - tileLow[idx]) * 255) / (tileHigh[idx] - tileLow[idx]);
+            stretched[p] = Math.max(0, Math.min(255, Math.round(val)));
+          }
+        }
+
+        const sharp = new Uint8Array(total);
+        const histAll = new Uint32Array(256);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const p = y * w + x;
+            let s = stretched[p];
+            if (x > 0 && x < w - 1 && y > 0 && y < h - 1) {
+              const blur = (
+                stretched[p - w - 1] + stretched[p - w] + stretched[p - w + 1] +
+                stretched[p - 1] + stretched[p] + stretched[p + 1] +
+                stretched[p + w - 1] + stretched[p + w] + stretched[p + w + 1]
+              ) / 9;
+              s = Math.max(0, Math.min(255, Math.round(stretched[p] * 1.42 - blur * 0.42)));
+            }
+            sharp[p] = s;
+            histAll[s]++;
+          }
+        }
+
+        let sum = 0;
+        for (let t = 0; t < 256; t++) sum += t * histAll[t];
+        let sumB = 0, wB = 0, maxVar = 0, threshold = 128;
+        for (let t = 0; t < 256; t++) {
+          wB += histAll[t];
+          if (!wB) continue;
+          const wF = total - wB;
+          if (!wF) break;
+          sumB += t * histAll[t];
+          const mB = sumB / wB, mF = (sum - sumB) / wF;
+          const between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > maxVar) {
+            maxVar = between;
+            threshold = t;
+          }
+        }
+
+        threshold = Math.max(44, Math.min(212, Math.round(threshold * 0.89)));
+        const mask = new Uint8Array(total);
+        for (let p = 0; p < total; p++) mask[p] = sharp[p] < threshold ? 1 : 0;
+        return { mask, isLemonYellowPlate: lemonYellowCount > total * 0.16 };
+      }
+
+      // ตัดแถบกรอบป้ายด้านบนสุด/ล่างสุด/ซ้าย/ขวาที่ติดกับตัวเลขออก
+      function cleanFrameBordersFromMask(mask, w, h) {
+        const out = new Uint8Array(mask);
+        const topBand = Math.max(6, Math.floor(h * 0.14));
+        const botBand = Math.min(h - 6, Math.floor(h * 0.84));
+
+        for (let y = 0; y < topBand; y++) {
+          let rowInk = 0;
+          for (let x = 0; x < w; x++) if (out[y * w + x]) rowInk++;
+          if (rowInk > w * 0.56) {
+            for (let x = 0; x < w; x++) out[y * w + x] = 0;
+          }
+        }
+        for (let y = botBand; y < h; y++) {
+          let rowInk = 0;
+          for (let x = 0; x < w; x++) if (out[y * w + x]) rowInk++;
+          if (rowInk > w * 0.52) {
+            for (let x = 0; x < w; x++) out[y * w + x] = 0;
+          }
+        }
+        for (let x = 0; x < w; x++) {
+          out[x] = 0;
+          out[(h - 1) * w + x] = 0;
+        }
+        for (let y = 0; y < h; y++) {
+          out[y * w] = 0;
+          out[y * w + (w - 1)] = 0;
+        }
+        return out;
+      }
+
+      function morphOpenMask(mask, w, h) {
+        const er = new Uint8Array(w * h);
+        const op = new Uint8Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const p = y * w + x;
+            if (mask[p] && mask[p - 1] && mask[p + 1] && mask[p - w] && mask[p + w]) er[p] = 1;
+          }
+        }
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const p = y * w + x;
+            if (er[p] || er[p - 1] || er[p + 1] || er[p - w] || er[p + w]) op[p] = 1;
+          }
+        }
+        return op;
+      }
+
+      function mergeBrokenHorizontalGlyphHalves(blobs, refH) {
+        if (blobs.length < 2) return blobs;
+        const sorted = [...blobs].sort((a, b) => a.minX - b.minX);
+        const merged = [];
+        let i = 0;
+        while (i < sorted.length) {
+          const cur = sorted[i];
+          const nxt = sorted[i + 1];
+          if (
+            nxt &&
+            cur.bw < refH * 0.34 &&
+            nxt.bw < refH * 0.34 &&
+            (nxt.minX - cur.maxX) >= 0 &&
+            (nxt.minX - cur.maxX) < refH * 0.24 &&
+            Math.abs(nxt.minY - cur.minY) < refH * 0.20 &&
+            Math.abs(nxt.maxY - cur.maxY) < refH * 0.20 &&
+            (nxt.maxX - cur.minX) <= refH * 0.78
+          ) {
+            const minX = Math.min(cur.minX, nxt.minX);
+            const maxX = Math.max(cur.maxX, nxt.maxX);
+            const minY = Math.min(cur.minY, nxt.minY);
+            const maxY = Math.max(cur.maxY, nxt.maxY);
+            merged.push({
+              minX, maxX, minY, maxY,
+              bw: maxX - minX + 1,
+              bh: maxY - minY + 1,
+              cx: (minX + maxX) / 2,
+              cy: (minY + maxY) / 2,
+              area: cur.area + nxt.area
+            });
+            i += 2;
           } else {
-            stableDetections = 0;
-            lastBestBox = null;
-            document.getElementById('guideStatus').textContent = 'เล็งกรอบให้ตรงป้ายทะเบียน...';
+            merged.push(cur);
+            i += 1;
+          }
+        }
+        return merged;
+      }
+
+      function extractStructuredPlateGlyphs(mask, w, h) {
+        const visited = new Uint8Array(w * h);
+        const queue = new Int32Array(w * h);
+        const rawBlobs = [];
+        const dashBlobs = [];
+
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const start = y * w + x;
+            if (!mask[start] || visited[start]) continue;
+            let head = 0, tail = 0;
+            queue[tail++] = start;
+            visited[start] = 1;
+            let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+
+            while (head < tail) {
+              const cur = queue[head++];
+              const cx = cur % w;
+              const cy = (cur / w) | 0;
+              area++;
+              if (cx < minX) minX = cx;
+              if (cx > maxX) maxX = cx;
+              if (cy < minY) minY = cy;
+              if (cy > maxY) maxY = cy;
+
+              const nbs = [
+                cx > 0 ? cur - 1 : -1,
+                cx < w - 1 ? cur + 1 : -1,
+                cy > 0 ? cur - w : -1,
+                cy < h - 1 ? cur + w : -1
+              ];
+              for (let k = 0; k < 4; k++) {
+                const nb = nbs[k];
+                if (nb >= 0 && mask[nb] && !visited[nb]) {
+                  visited[nb] = 1;
+                  queue[tail++] = nb;
+                }
+              }
+            }
+
+            const bw = maxX - minX + 1;
+            const bh = maxY - minY + 1;
+            const aspect = bw / bh;
+            const isEdgeBorderBar = aspect < 0.17 && (minX < w * 0.06 || maxX > w * 0.94);
+            const isHorizontalFrameLine = bw > w * 0.45 && bh < h * 0.14;
+
+            if (!isHorizontalFrameLine && bw >= 8 && bw <= w * 0.16 && bh >= 3 && bh <= h * 0.14 && aspect >= 1.25 && minY > h * 0.25 && maxY < h * 0.75) {
+              dashBlobs.push({ minX, maxX, minY, maxY, bw, bh, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 });
+            }
+
+            if (
+              !isEdgeBorderBar &&
+              !isHorizontalFrameLine &&
+              bh >= h * 0.14 &&
+              bh <= h * 0.88 &&
+              bw >= 4 &&
+              bw <= w * 0.34 &&
+              area >= 26
+            ) {
+              rawBlobs.push({ minX, maxX, minY, maxY, bw, bh, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, area });
+            }
+          }
+        }
+
+        if (!rawBlobs.length) return { mode: "none", rows: [], hasCenterDash: false };
+
+        const sortedHeights = rawBlobs.map((b) => b.bh).sort((a, b) => b - a);
+        const refH = sortedHeights[Math.min(1, sortedHeights.length - 1)];
+        let majorBlobs = rawBlobs.filter((b) => b.bh >= refH * 0.56 && b.bh <= refH * 1.42);
+        majorBlobs = mergeBrokenHorizontalGlyphHalves(majorBlobs, refH);
+        if (!majorBlobs.length) return { mode: "none", rows: [], hasCenterDash: false };
+
+        const minCy = Math.min(...majorBlobs.map((b) => b.cy));
+        const maxCy = Math.max(...majorBlobs.map((b) => b.cy));
+
+        // ตรวจจับป้าย 2 แถวหลัก (เช่น มอเตอร์ไซค์ 3 บรรทัดที่มีแถวชื่อจังหวัดคั่นตรงกลาง)
+        if (maxCy - minCy > refH * 0.78) {
+          const byY = [...majorBlobs].sort((a, b) => a.cy - b.cy);
+          const bands = [[byY[0]]];
+          for (let i = 1; i < byY.length; i++) {
+            const prevBand = bands[bands.length - 1];
+            const prevAvgCy = prevBand.reduce((s, b) => s + b.cy, 0) / prevBand.length;
+            if (Math.abs(byY[i].cy - prevAvgCy) <= refH * 0.42) {
+              prevBand.push(byY[i]);
+            } else {
+              bands.push([byY[i]]);
+            }
+          }
+
+          let topRow = [];
+          let botRow = [];
+          if (bands.length >= 3) {
+            topRow = bands[0].sort((a, b) => a.minX - b.minX);
+            botRow = bands[bands.length - 1].sort((a, b) => a.minX - b.minX);
+          } else {
+            const midY = (minCy + maxCy) / 2;
+            topRow = majorBlobs.filter((b) => b.cy < midY).sort((a, b) => a.minX - b.minX);
+            botRow = majorBlobs.filter((b) => b.cy >= midY).sort((a, b) => a.minX - b.minX);
+          }
+
+          if (botRow.length >= 2) {
+            const botYs = botRow.map((b) => b.cy).sort((a, b) => a - b);
+            const medBotCy = botYs[Math.floor(botYs.length / 2)];
+            botRow = botRow.filter((b) => Math.abs(b.cy - medBotCy) <= refH * 0.28);
+          }
+
+          if (topRow.length >= 2 && botRow.length >= 1) {
+            return { mode: "two_row", rows: [topRow, botRow], hasCenterDash: false };
+          }
+        }
+
+        const singleRow = majorBlobs.sort((a, b) => a.minX - b.minX);
+        const hasCenterDash = singleRow.length === 6 && dashBlobs.some(
+          (d) => d.cx > singleRow[1].maxX && d.cx < singleRow[2].minX
+        );
+
+        return { mode: "single_row", rows: [singleRow], hasCenterDash };
+      }
+
+      function splitPrefixAndNumberGlyphs(row) {
+        if (!row || row.length < 3) return null;
+        let maxGap = -1;
+        let splitIdx = -1;
+        for (let i = 2; i <= Math.min(3, row.length - 1); i++) {
+          const gap = row[i].minX - row[i - 1].maxX;
+          if (gap > maxGap) {
+            maxGap = gap;
+            splitIdx = i;
+          }
+        }
+        if (splitIdx === -1) return null;
+        return {
+          prefixGlyphs: row.slice(0, splitIdx),
+          numberGlyphs: row.slice(splitIdx)
+        };
+      }
+
+      function sampleGlyph24x32(glyph, mask, maskW) {
+        const gw = 24, gh = 32;
+        const grid = new Uint8Array(gw * gh);
+        for (let yy = 0; yy < gh; yy++) {
+          const sy = glyph.minY + Math.min(glyph.bh - 1, Math.floor((yy * glyph.bh) / gh));
+          for (let xx = 0; xx < gw; xx++) {
+            const sx = glyph.minX + Math.min(glyph.bw - 1, Math.floor((xx * glyph.bw) / gw));
+            grid[yy * gw + xx] = mask[sy * maskW + sx] === 1 ? 1 : 0;
+          }
+        }
+        return grid;
+      }
+
+      function gridInkDensity(grid, x0, y0, x1, y1) {
+        let ink = 0, tot = 0;
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            tot++;
+            if (grid[y * 24 + x]) ink++;
+          }
+        }
+        return tot ? ink / tot : 0;
+      }
+
+      function isDigitOne24x32(grid, aspect) {
+        if (aspect < 0.42) return true;
+        if (aspect > 0.60) return false;
+        const botLeftEmpty = gridInkDensity(grid, 0, 14, 10, 31);
+        const rightStem = gridInkDensity(grid, 11, 6, 22, 31);
+        const topBeak = gridInkDensity(grid, 1, 0, 12, 11);
+        return botLeftEmpty < 0.06 && rightStem > 0.42 && topBeak > 0.20;
+      }
+
+      function isSoSua24x32(grid) {
+        const topRightTail = gridInkDensity(grid, 16, 0, 23, 6);
+        const topLeftMidOpen = gridInkDensity(grid, 0, 0, 14, 4);
+        const lowerLoop = gridInkDensity(grid, 3, 18, 20, 30);
+        return topRightTail > 0.14 && topLeftMidOpen < 0.06 && lowerLoop > 0.34;
+      }
+
+      function classifyDigitFrom24x32(grid, aspect) {
+        if (isDigitOne24x32(grid, aspect)) return "1";
+
+        const topBar = gridInkDensity(grid, 4, 0, 19, 5);
+        const midBar = gridInkDensity(grid, 5, 13, 18, 18);
+        const botBar = gridInkDensity(grid, 4, 26, 19, 31);
+
+        const upLeft = gridInkDensity(grid, 0, 5, 6, 14);
+        const upRight = gridInkDensity(grid, 17, 5, 23, 14);
+        const loLeft = gridInkDensity(grid, 0, 17, 6, 26);
+        const loRight = gridInkDensity(grid, 16, 16, 23, 26);
+        const centerHole = gridInkDensity(grid, 8, 9, 15, 22);
+
+        if (topBar > 0.44 && botBar > 0.44 && upLeft > 0.44 && upRight > 0.44 && loLeft > 0.44 && loRight > 0.44 && centerHole < 0.14) {
+          return "0";
+        }
+        if (midBar > 0.44 && upLeft > 0.40 && upRight > 0.40 && loLeft > 0.40 && loRight > 0.40) {
+          return "8";
+        }
+        if (topBar > 0.36 && midBar > 0.35 && upRight > 0.40 && loRight > 0.42 && upLeft >= 0.22 && loLeft < 0.38) {
+          return "9";
+        }
+        if (midBar > 0.42 && botBar > 0.44 && upLeft > 0.42 && upRight < 0.30 && loLeft > 0.42 && loRight > 0.42) {
+          return "6";
+        }
+        if (topBar < 0.32 && midBar > 0.42 && upRight > 0.42 && loRight > 0.42 && botBar < 0.32) {
+          return "4";
+        }
+        if (topBar > 0.46 && midBar < 0.34 && botBar < 0.34 && upLeft < 0.28) {
+          return "7";
+        }
+        if (topBar > 0.42 && botBar > 0.46 && upRight > 0.38 && loLeft > 0.32 && loRight < 0.30) {
+          return "2";
+        }
+        if (topBar > 0.44 && upLeft > 0.40 && upRight < 0.28 && midBar > 0.38 && loRight > 0.40) {
+          return "5";
+        }
+        if (topBar > 0.40 && botBar > 0.42 && upLeft < 0.28 && loLeft < 0.28 && upRight > 0.38 && loRight > 0.38) {
+          return "3";
+        }
+        return loRight > 0.42 ? "9" : "2";
+      }
+
+      function renderCleanGlyphStrip(targetCanvas, mask, maskW, glyphs, scale = 1.65, extraGap = 16) {
+        if (!glyphs?.length) return false;
+        const pad = 16;
+        let totalW = pad * 2, maxH = 0;
+        for (let i = 0; i < glyphs.length; i++) {
+          totalW += Math.round(glyphs[i].bw * scale) + (i > 0 ? extraGap : 0);
+          maxH = Math.max(maxH, Math.round(glyphs[i].bh * scale));
+        }
+        targetCanvas.width = Math.max(56, totalW);
+        targetCanvas.height = Math.max(48, maxH + pad * 2);
+        const ctx = targetCanvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+
+        const tmp = document.createElement("canvas");
+        let curX = pad;
+        for (const g of glyphs) {
+          tmp.width = g.bw;
+          tmp.height = g.bh;
+          const tctx = tmp.getContext("2d");
+          const img = tctx.createImageData(g.bw, g.bh);
+          const out = img.data;
+          for (let yy = 0; yy < g.bh; yy++) {
+            for (let xx = 0; xx < g.bw; xx++) {
+              const c = mask[(g.minY + yy) * maskW + (g.minX + xx)] === 1 ? 0 : 255;
+              const idx = (yy * g.bw + xx) * 4;
+              out[idx] = out[idx + 1] = out[idx + 2] = c;
+              out[idx + 3] = 255;
+            }
+          }
+          tctx.putImageData(img, 0, 0);
+          const dw = Math.round(g.bw * scale);
+          const dh = Math.round(g.bh * scale);
+          const dy = Math.round((targetCanvas.height - dh) / 2);
+          ctx.drawImage(tmp, 0, 0, g.bw, g.bh, curX, dy, dw, dh);
+          curX += dw + extraGap;
+        }
+        return true;
+      }
+
+      function drawGlyphToSingleCanvas(glyph, mask, maskW) {
+        const sc = el.singleCharCanvas;
+        sc.width = 64;
+        sc.height = 80;
+        const sctx = sc.getContext("2d", { willReadFrequently: true });
+        sctx.fillStyle = "#ffffff";
+        sctx.fillRect(0, 0, 64, 80);
+
+        const tmp = document.createElement("canvas");
+        tmp.width = glyph.bw;
+        tmp.height = glyph.bh;
+        const tctx = tmp.getContext("2d");
+        const img = tctx.createImageData(glyph.bw, glyph.bh);
+        const out = img.data;
+        for (let yy = 0; yy < glyph.bh; yy++) {
+          for (let xx = 0; xx < glyph.bw; xx++) {
+            const c = mask[(glyph.minY + yy) * maskW + (glyph.minX + xx)] === 1 ? 0 : 255;
+            const idx = (yy * glyph.bw + xx) * 4;
+            out[idx] = out[idx + 1] = out[idx + 2] = c;
+            out[idx + 3] = 255;
+          }
+        }
+        tctx.putImageData(img, 0, 0);
+
+        const scale = Math.min(34 / glyph.bw, 48 / glyph.bh);
+        const dw = Math.round(glyph.bw * scale);
+        const dh = Math.round(glyph.bh * scale);
+        sctx.drawImage(tmp, 0, 0, glyph.bw, glyph.bh, Math.round((64 - dw) / 2), Math.round((80 - dh) / 2), dw, dh);
+        return sc;
+      }
+
+      async function recognizeSingleDigitGlyphFast(glyph, mask, maskW) {
+        const sc = drawGlyphToSingleCanvas(glyph, mask, maskW);
+        const grid = sampleGlyph24x32(glyph, mask, maskW);
+        const aspect = glyph.bw / glyph.bh;
+        const geomDigit = classifyDigitFrom24x32(grid, aspect);
+
+        await state.engWorker.setParameters({ tessedit_pageseg_mode: "10" });
+        const res = await state.engWorker.recognize(sc);
+        const ocrDigit = String(res?.data?.text || "").replace(/\D/g, "").slice(0, 1);
+        const conf = Number(res?.data?.confidence || 82);
+
+        if (!ocrDigit) return { digit: geomDigit, conf: 84 };
+        if ((ocrDigit === "0" || ocrDigit === "2") && geomDigit === "9") return { digit: "9", conf: Math.max(conf, 88) };
+        if (ocrDigit === "9" && geomDigit === "0") return { digit: "0", conf: Math.max(conf, 86) };
+        return { digit: ocrDigit, conf };
+      }
+
+      function disambiguateDigitShapes(digits, glyphs, mask, maskW) {
+        if (!digits || !glyphs || digits.length !== glyphs.length) return digits;
+        const arr = digits.split("");
+        for (let i = 0; i < arr.length; i++) {
+          const grid = sampleGlyph24x32(glyphs[i], mask, maskW);
+          const aspect = glyphs[i].bw / glyphs[i].bh;
+          const geom = classifyDigitFrom24x32(grid, aspect);
+          if (((arr[i] === "0" || arr[i] === "2") && geom === "9") || (arr[i] === "9" && geom === "0")) {
+            arr[i] = geom;
+          }
+        }
+        return arr.join("");
+      }
+
+      async function readNumberGlyphGroup(glyphs, cleanMask, probeW) {
+        if (!glyphs?.length) return { digits: "", conf: 0 };
+        renderCleanGlyphStrip(el.partRightCanvas, cleanMask, probeW, glyphs, 1.65, 16);
+        await state.engWorker.setParameters({ tessedit_pageseg_mode: "7" });
+        const lineRes = await state.engWorker.recognize(el.partRightCanvas);
+        const lineDigits = String(lineRes?.data?.text || "").replace(/\D/g, "");
+        const lineConf = Number(lineRes?.data?.confidence || 82);
+
+        if (lineDigits.length === glyphs.length) {
+          return {
+            digits: disambiguateDigitShapes(lineDigits, glyphs, cleanMask, probeW),
+            conf: lineConf
+          };
+        }
+
+        let combined = "";
+        let sumConf = 0;
+        for (const g of glyphs) {
+          const single = await recognizeSingleDigitGlyphFast(g, cleanMask, probeW);
+          combined += single.digit;
+          sumConf += single.conf;
+        }
+        return {
+          digits: combined,
+          conf: glyphs.length ? sumConf / glyphs.length : lineConf
+        };
+      }
+
+      function disambiguateThaiPlateConsonants(rawThai, glyphs, mask, maskW) {
+        if (!rawThai || !glyphs || glyphs.length !== rawThai.length) return rawThai;
+        const sortedH = glyphs.map((g) => g.bh).sort((a, b) => a - b);
+        const medianH = sortedH[Math.floor(sortedH.length / 2)];
+        const chars = rawThai.split("");
+
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          const g = glyphs[i];
+          const grid = sampleGlyph24x32(g, mask, maskW);
+          const isTallAscender = g.bh > medianH * 1.20;
+
+          if (isSoSua24x32(grid) && (ch === "ล" || ch === "อ" || ch === "ฮ" || ch === "ส")) {
+            chars[i] = "ส";
+            continue;
+          }
+
+          const upperRoofBridge = gridInkDensity(grid, 6, 2, 17, 10);
+          const leftWaistWall = gridInkDensity(grid, 0, 10, 4, 17);
+          const lowerCenterBridge = gridInkDensity(grid, 7, 17, 16, 26);
+          const looksLikeKhoRakhang = upperRoofBridge >= 0.20 && leftWaistWall < 0.34 && lowerCenterBridge >= 0.30 && (g.bw / g.bh) > 0.56;
+
+          const topUChannelOpen = gridInkDensity(grid, 7, 0, 16, 9);
+          const straightLeftWall = gridInkDensity(grid, 1, 4, 6, 26);
+          const innerRightSlash = gridInkDensity(grid, 11, 11, 19, 20);
+          const looksLikeSoRuesi = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash >= 0.22;
+          const looksLikeBoBaimai = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash < 0.20;
+
+          if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ")) {
+            chars[i] = "ฆ";
+          } else if (looksLikeSoRuesi && (ch === "บ" || ch === "ง" || ch === "ษ" || ch === "พ")) {
+            chars[i] = "ษ";
+          } else if (looksLikeBoBaimai && (ch === "ษ" || ch === "ฝ" || ch === "ป" || ch === "บ")) {
+            chars[i] = "บ";
+          } else if (!isTallAscender && (ch === "ฝ" || ch === "ฟ" || ch === "ป" || ch === "ฬ")) {
+            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.22 ? "ษ" : "บ");
+          } else if (ch === "จ" || ch === "ร") {
+            const topLeft = gridInkDensity(grid, 0, 0, 7, 7);
+            if (topLeft > 0.38) chars[i] = "ธ";
+          }
+        }
+        return chars.join("");
+      }
+
+      function drawCompositeThumb(c1, c2 = null) {
+        const tctx = el.roiThumb.getContext("2d");
+        tctx.fillStyle = "#ffffff";
+        tctx.fillRect(0, 0, el.roiThumb.width, el.roiThumb.height);
+        const comp = document.createElement("canvas");
+        if (c2) {
+          comp.width = c1.width + c2.width + 12;
+          comp.height = Math.max(c1.height, c2.height);
+          const cctx = comp.getContext("2d");
+          cctx.fillStyle = "#ffffff";
+          cctx.fillRect(0, 0, comp.width, comp.height);
+          cctx.drawImage(c1, 0, Math.round((comp.height - c1.height) / 2));
+          cctx.drawImage(c2, c1.width + 12, Math.round((comp.height - c2.height) / 2));
+        } else {
+          comp.width = c1.width;
+          comp.height = c1.height;
+          comp.getContext("2d").drawImage(c1, 0, 0);
+        }
+        const scale = Math.min(el.roiThumb.width / comp.width, el.roiThumb.height / comp.height);
+        const dw = comp.width * scale, dh = comp.height * scale;
+        tctx.drawImage(comp, (el.roiThumb.width - dw) / 2, (el.roiThumb.height - dh) / 2, dw, dh);
+      }
+
+      async function recognizeSingleThaiGlyphFast(glyph, mask, maskW) {
+        const sc = drawGlyphToSingleCanvas(glyph, mask, maskW);
+        await state.thaWorker.setParameters({ tessedit_pageseg_mode: "10" });
+        const res = await state.thaWorker.recognize(sc);
+        const ch = String(res?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, 1);
+        return { ch, conf: Number(res?.data?.confidence || 76) };
+      }
+
+      async function readThaiWordGroup(glyphs, cleanMask, probeW) {
+        renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, probeW, glyphs, 1.65, 16);
+        await state.thaWorker.setParameters({ tessedit_pageseg_mode: "7" });
+        const tRes = await state.thaWorker.recognize(el.partLeftCanvas);
+        let rawThai = String(tRes?.data?.text || "").replace(/[^ก-ฮ]/g, "").slice(0, glyphs.length);
+        if (rawThai.length < glyphs.length) {
+          let charAcc = "";
+          for (const g of glyphs) {
+            const singleCh = await recognizeSingleThaiGlyphFast(g, cleanMask, probeW);
+            charAcc += singleCh.ch || "ก";
+          }
+          rawThai = charAcc;
+        }
+        const thaiChars = disambiguateThaiPlateConsonants(rawThai, glyphs, cleanMask, probeW);
+        return { text: thaiChars, conf: Number(tRes?.data?.confidence || 78) };
+      }
+
+      async function readPrefixGlyphGroup(glyphs, cleanMask, probeW) {
+        if (!glyphs || glyphs.length < 2) return { text: "", conf: 0 };
+
+        if (glyphs.length === 3) {
+          const g0 = glyphs[0];
+          const aspect0 = g0.bw / g0.bh;
+          const g0Grid = sampleGlyph24x32(g0, cleanMask, probeW);
+          const subGlyphs = glyphs.slice(1);
+
+          if (isSoSua24x32(g0Grid)) {
+            const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
+            if (thai2Res.text.length === 2) {
+              return { text: `ส${thai2Res.text}`, conf: Math.max(86, thai2Res.conf) };
+            }
+          }
+
+          if (isDigitOne24x32(g0Grid, aspect0)) {
+            const thai2Res = await readThaiWordGroup(subGlyphs, cleanMask, probeW);
+            if (thai2Res.text.length === 2) {
+              return { text: `1${thai2Res.text}`, conf: Math.max(88, thai2Res.conf) };
+            }
+          }
+
+          if (aspect0 < 0.56) {
+            const [single, thai2Res] = await Promise.all([
+              recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
+              readThaiWordGroup(subGlyphs, cleanMask, probeW)
+            ]);
+            const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
+            if (leadDigit && thai2Res.text.length === 2 && (aspect0 < 0.50 || single.conf >= 76)) {
+              return {
+                text: `${leadDigit}${thai2Res.text}`,
+                conf: (single.conf + thai2Res.conf) / 2
+              };
+            }
+          }
+        }
+
+        return readThaiWordGroup(glyphs, cleanMask, probeW);
+      }
+
+      async function recognizeSegmentedPlate(sourceEl, sw, sh, myJobId, presetDet = null) {
+        let activeDet = presetDet;
+        if (!activeDet && state.yoloReady && state.yoloSession) {
+          activeDet = await detectPlateUnified(sourceEl, sw, sh);
+        }
+
+        let sx = 0, sy = 0, sWidth = sw, sHeight = sh;
+        const hasYoloBox = activeDet && activeDet.detector === "yolo";
+
+        if (hasYoloBox) {
+          // ครอปตามกรอบป้ายทะเบียนจาก YOLOv8 พร้อมเผื่อขอบให้ตัวแยกอักขระขาว-ดำทำงานแม่นยำ
+          const bx = activeDet.xNorm * sw;
+          const by = activeDet.yNorm * sh;
+          const bw = activeDet.wNorm * sw;
+          const bh = activeDet.hNorm * sh;
+          const padX = bw * 0.10;
+          const padY = bh * 0.14;
+          sx = Math.max(0, Math.floor(bx - padX));
+          sy = Math.max(0, Math.floor(by - padY));
+          sWidth = Math.min(sw - sx, Math.ceil(bw + padX * 2));
+          sHeight = Math.min(sh - sy, Math.ceil(bh + padY * 2));
+        } else if (sourceEl !== el.previewImg && !state.fullFrameScan) {
+          sx = Math.round(sw * 0.05);
+          sy = Math.round(sh * 0.10);
+          sWidth = Math.round(sw * 0.90);
+          sHeight = Math.round(sh * 0.80);
+        }
+
+        const probeW = 420;
+        const probeH = Math.max(150, Math.min(440, Math.round((sHeight / Math.max(1, sWidth)) * probeW)));
+        const wc = el.workCanvas;
+        wc.width = probeW;
+        wc.height = probeH;
+        const wctx = wc.getContext("2d", { willReadFrequently: true });
+        wctx.fillStyle = "#ffffff";
+        wctx.fillRect(0, 0, probeW, probeH);
+
+        wctx.save();
+        wctx.translate(probeW / 2, probeH / 2);
+        if (sourceEl !== el.previewImg && state.hasOrientationSensor && Math.abs(state.signedTiltDeg) > 1 && Math.abs(state.signedTiltDeg) <= 15) {
+          wctx.rotate((-state.signedTiltDeg * Math.PI) / 180);
+        }
+        wctx.drawImage(sourceEl, sx, sy, sWidth, sHeight, -probeW / 2, -probeH / 2, probeW, probeH);
+        wctx.restore();
+
+        // หากยังไม่มีกรอบจาก YOLO ให้ใช้ตัวหากรอบแบบ Gradient เดิม
+        let isLemonYellow = false;
+        if (!hasYoloBox) {
+          const box = locatePlateRegionByGradient(wctx, probeW, probeH);
+          isLemonYellow = box.isLemonYellowPlate;
+          if (box.x > 0 || box.y > 0 || box.w < probeW || box.h < probeH) {
+            const croppedData = wctx.getImageData(box.x, box.y, box.w, box.h);
+            wc.width = box.w;
+            wc.height = box.h;
+            wctx.putImageData(croppedData, 0, 0);
+          }
+        }
+
+        const curW = wc.width;
+        const curH = wc.height;
+        const { mask: rawMask, isLemonYellowPlate: maskYellow } = applyLocalContrastAndSharpen(wctx, curW, curH);
+        isLemonYellow = isLemonYellow || maskYellow;
+        const borderCleanedMask = cleanFrameBordersFromMask(rawMask, curW, curH);
+        const cleanMask = morphOpenMask(borderCleanedMask, curW, curH);
+
+        const extracted = extractStructuredPlateGlyphs(cleanMask, curW, curH);
+        if (myJobId !== state.jobSeq) return { plate: "", conf: 0, stale: true };
+
+        if (extracted.mode === "two_row") {
+          const [topGlyphs, botGlyphs] = extracted.rows;
+          el.bwGlyphInfo.hidden = false;
+          el.bwGlyphInfo.textContent = `${hasYoloBox ? "YOLO+" : ""}ขาวดำ: ${topGlyphs.length}+${botGlyphs.length} หลัก (2 แถว)`;
+
+          renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, topGlyphs, 1.65, 16);
+          renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, botGlyphs, 1.65, 16);
+          drawCompositeThumb(el.partLeftCanvas, el.partRightCanvas);
+
+          const [prefixRes, botRes] = await Promise.all([
+            readPrefixGlyphGroup(topGlyphs, cleanMask, curW),
+            readNumberGlyphGroup(botGlyphs, cleanMask, curW)
+          ]);
+          if (myJobId !== state.jobSeq) return { plate: "", conf: 0, stale: true };
+
+          const num = botRes.digits.slice(0, 4);
+          const plate = cleanPlate(`${prefixRes.text}${num}`);
+          if (plate) {
+            const conf = Math.max(state.minConfidence, (prefixRes.conf + botRes.conf) / 2);
+            return { plate, conf, isMoto2Row: true, usedYolo: hasYoloBox };
+          }
+        }
+
+        if (extracted.mode === "single_row") {
+          const mainGlyphs = extracted.rows[0];
+          el.bwGlyphInfo.hidden = false;
+          el.bwGlyphInfo.textContent = `${hasYoloBox ? "YOLO+" : ""}ขาวดำ: ${mainGlyphs.length} หลัก (1 แถว)`;
+
+          if ((isLemonYellow || extracted.hasCenterDash) && mainGlyphs.length === 6) {
+            renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, mainGlyphs, 1.65, 16);
+            drawCompositeThumb(el.partLeftCanvas);
+
+            const yRes = await readNumberGlyphGroup(mainGlyphs, cleanMask, curW);
+            if (myJobId !== state.jobSeq) return { plate: "", conf: 0, stale: true };
+
+            const plate = cleanPlate(yRes.digits);
+            if (plate) {
+              return { plate, conf: Math.max(state.minConfidence, yRes.conf), isMoto2Row: false, usedYolo: hasYoloBox };
+            }
+          }
+
+          const split = splitPrefixAndNumberGlyphs(mainGlyphs);
+          if (split) {
+            renderCleanGlyphStrip(el.partLeftCanvas, cleanMask, curW, split.prefixGlyphs, 1.65, 16);
+            renderCleanGlyphStrip(el.partRightCanvas, cleanMask, curW, split.numberGlyphs, 1.65, 16);
+            drawCompositeThumb(el.partLeftCanvas, el.partRightCanvas);
+
+            const [prefixRes, numRes] = await Promise.all([
+              readPrefixGlyphGroup(split.prefixGlyphs, cleanMask, curW),
+              readNumberGlyphGroup(split.numberGlyphs, cleanMask, curW)
+            ]);
+            if (myJobId !== state.jobSeq) return { plate: "", conf: 0, stale: true };
+
+            const num = numRes.digits.slice(0, 4);
+            const plate = cleanPlate(`${prefixRes.text}${num}`);
+            if (plate) {
+              const conf = Math.max(state.minConfidence, (prefixRes.conf + numRes.conf) / 2);
+              return { plate, conf, isMoto2Row: false, usedYolo: hasYoloBox };
+            }
+          }
+        }
+
+        el.bwGlyphInfo.hidden = true;
+        return { plate: "", conf: 0, isMoto2Row: false, usedYolo: hasYoloBox };
+      }
+
+      function evaluateMultiFrameVote(plate, conf) {
+        const now = Date.now();
+        state.candidateVotes = state.candidateVotes.filter((v) => now - v.ts <= 3000);
+        state.candidateVotes.push({ plate, conf, ts: now });
+        const matches = state.candidateVotes.filter((v) => v.plate === plate);
+        if (matches.length >= 2 || conf >= 86) {
+          state.candidateVotes = [];
+          const bestConf = Math.max(...matches.map((m) => m.conf), conf);
+          return { accepted: true, conf: bestConf, votes: matches.length };
+        }
+        return { accepted: false, conf, votes: matches.length };
+      }
+
+      async function analyzeFrame(sourceEl, forceBypassMotion = false) {
+        const isFromLiveCam = sourceEl === el.video;
+        if (!forceBypassMotion && state.isProcessing) return;
+
+        if (forceBypassMotion && state.isProcessing) {
+          state.jobSeq++;
+          state.isProcessing = false;
+        }
+
+        const sw = sourceEl.videoWidth || sourceEl.naturalWidth || 0;
+        const sh = sourceEl.videoHeight || sourceEl.naturalHeight || 0;
+        if (!sw || !sh) {
+          if (forceBypassMotion) showToast("ไม่พบสัญญาณภาพ กรุณาเปิดกล้องหรืออัปโหลดรูปก่อน");
+          return;
+        }
+
+        let processingSource = sourceEl;
+        let lockedDet = null;
+
+        if (!forceBypassMotion) {
+          if (!state.ocrReady) return;
+          if (state.guardTiltLock && state.hasOrientationSensor && (state.currentTiltDeg > 15 || state.isPhoneLowered)) {
+            updateLivePlateBoxOverlay(null);
+            return;
+          }
+          const motionPct = computeMotionPct(sourceEl, sw, sh);
+          el.motionMeterFill.style.width = `${Math.min(100, Math.round(motionPct * 8))}%`;
+
+          const det = await detectPlateUnified(sourceEl, sw, sh);
+          updateLivePlateBoxOverlay(det, sw, sh);
+
+          if (!det) {
+            state.plateLockStreak = 0;
+            el.hudCamStatus.textContent = state.yoloReady ? "YOLO ค้นหาป้าย..." : "ค้นหากรอบป้าย...";
+            return;
+          }
+
+          if (!det.inTargetRange) {
+            state.plateLockStreak = 0;
+            el.hudCamStatus.textContent = `ป้ายไกล (${det.widthPct}%)`;
+            return;
+          }
+
+          state.plateLockStreak++;
+          el.hudCamStatus.textContent = `ล็อกป้าย (${state.plateLockStreak}/2)`;
+          if (state.plateLockStreak < 2) return;
+          state.plateLockStreak = 0;
+          lockedDet = det;
+          el.livePlateBox.hidden = true;
+        }
+
+        triggerShutterFlash();
+        playShutterSoundAndVibrate();
+        if (isFromLiveCam) {
+          captureAndFreezeShutterFrame(el.video);
+          processingSource = el.previewImg;
+        }
+
+        const myJobId = ++state.jobSeq;
+        state.isProcessing = true;
+        el.hudOcrStatus.textContent = "OCR: กำลังอ่าน...";
+        const t0 = performance.now();
+        startShutterStopwatch(t0, state.ocrReady ? "📸 กดชัตเตอร์แล้ว • กำลังอ่าน" : "⏳ รอโหลดโมเดล OCR");
+
+        try {
+          if (!state.ocrReady && state.ocrInitPromise) {
+            await state.ocrInitPromise;
+          }
+          if (!state.ocrReady || !state.engWorker || !state.thaWorker) {
+            finishShutterStopwatch("⚠️ โมเดล OCR ยังไม่พร้อม กรุณาเช็กเน็ตแล้วรีเฟรช", "warn", 3200);
+            el.telemetryMsg.textContent = "โหลดโมเดล OCR ไม่สำเร็จ";
+            return;
+          }
+
+          startShutterStopwatch(t0, "📸 กดชัตเตอร์แล้ว • กำลังอ่าน");
+          const ocrOutcome = await withTimeout(
+            recognizeSegmentedPlate(processingSource, sw, sh, myJobId, lockedDet),
+            8500,
+            { plate: "", conf: 0, timedOut: true }
+          );
+
+          const { plate, conf, stale, isMoto2Row, usedYolo, timedOut } = ocrOutcome || {};
+          if (stale || myJobId !== state.jobSeq) return;
+          const elapsedMs = Math.round(performance.now() - t0);
+          const elapsedSec = (elapsedMs / 1000).toFixed(1);
+
+          if (timedOut) {
+            finishShutterStopwatch(`⚠️ หมดเวลาอ่านภาพ (${elapsedSec}s) ลองขยับให้ชัดขึ้น`, "warn", 2600);
+            el.telemetryMsg.textContent = `เกินเวลาประมวลผล (${elapsedSec}s)`;
+            return;
+          }
+
+          if (plate && conf >= state.minConfidence) {
+            let finalConf = conf;
+            if (!forceBypassMotion && state.doubleFrameConfirm) {
+              const voteRes = evaluateMultiFrameVote(plate, conf);
+              if (!voteRes.accepted) {
+                finishShutterStopwatch(`🔍 ยืนยัน ${plate} (${voteRes.votes}/2)...`, "warn", 1400);
+                el.telemetryMsg.textContent = `กำลังยืนยัน ${plate} (${voteRes.votes}/2)...`;
+                return;
+              }
+              finalConf = voteRes.conf;
+            }
+            const plateCategory = classifyThaiPlateType(plate, isMoto2Row);
+            const prefixSrc = usedYolo ? "YOLOv8 " : "";
+            registerPlate(
+              plate,
+              finalConf,
+              forceBypassMotion,
+              isFromLiveCam ? `${prefixSrc}AutoShutter (${plateCategory})` : `${prefixSrc}Photo (${plateCategory})`,
+              elapsedMs,
+              plateCategory
+            );
+            finishShutterStopwatch(`✅ บันทึก: ${plate} (${elapsedSec}s)`, "ok", 2200);
+          } else {
+            finishShutterStopwatch(`⚠️ ไม่พบเลขทะเบียนชัดเจน (${elapsedSec}s)`, "warn", 2200);
+            el.telemetryMsg.textContent = `ไม่พบเลขทะเบียนที่ชัดเจน (${elapsedSec}s)`;
+          }
+        } catch (err) {
+          finishShutterStopwatch("⚠️ ประมวลผลขัดข้อง กรุณาลองใหม่", "warn", 2200);
+          el.telemetryMsg.textContent = "เกิดข้อผิดพลาดระหว่างประมวลผล";
+        } finally {
+          if (myJobId === state.jobSeq) {
+            state.isProcessing = false;
+            el.hudOcrStatus.textContent = state.ocrReady ? "OCR: พร้อม" : "OCR: ผิดพลาด";
+            if (isFromLiveCam) {
+              scheduleResumeLiveCamera(1700);
+            }
           }
         }
       }
-      setTimeout(() => requestAnimationFrame(detectionLoop), 120);
-    }
 
-    function drawDetBox(ctx, box) {
-      ctx.save();
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = Math.max(4, ctx.canvas.width * 0.005);
-      ctx.strokeRect(box.x, box.y, box.w, box.h);
-
-      const label = `PLATE ${Math.round(box.score * 100)}%`;
-      ctx.font = `bold ${Math.max(18, Math.round(ctx.canvas.width * 0.022))}px Sarabun, sans-serif`;
-      const tw = ctx.measureText(label).width + 14;
-      const th = 28;
-      ctx.fillStyle = '#10b981';
-      ctx.fillRect(box.x, Math.max(0, box.y - th), tw, th);
-      ctx.fillStyle = '#020617';
-      ctx.fillText(label, box.x + 7, Math.max(20, box.y - 7));
-      ctx.restore();
-    }
-
-    // ================= YOLOv8 ONNX INFERENCE (320x320) =================
-    async function detectPlateYOLO(sourceEl) {
-      const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width;
-      const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height;
-      if (!srcW || !srcH) return [];
-
-      // Letterbox resize keeping aspect ratio
-      const scale = Math.min(YOLO_INPUT_SIZE / srcW, YOLO_INPUT_SIZE / srcH);
-      const newW = Math.round(srcW * scale);
-      const newH = Math.round(srcH * scale);
-      const padX = Math.floor((YOLO_INPUT_SIZE - newW) / 2);
-      const padY = Math.floor((YOLO_INPUT_SIZE - newH) / 2);
-
-      yoloCtx.fillStyle = 'rgb(114,114,114)';
-      yoloCtx.fillRect(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE);
-      yoloCtx.drawImage(sourceEl, 0, 0, srcW, srcH, padX, padY, newW, newH);
-
-      const imgData = yoloCtx.getImageData(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE).data;
-      const area = YOLO_INPUT_SIZE * YOLO_INPUT_SIZE;
-      const floatData = new Float32Array(3 * area);
-
-      for (let i = 0; i < area; i++) {
-        const p = i * 4;
-        floatData[i] = imgData[p] / 255.0;             // R
-        floatData[i + area] = imgData[p + 1] / 255.0;  // G
-        floatData[i + area * 2] = imgData[p + 2] / 255.0; // B
+      function computeMotionPct(sourceEl, sw, sh) {
+        const mw = el.motionCanvas.width;
+        const mh = el.motionCanvas.height;
+        const mctx = el.motionCanvas.getContext("2d", { willReadFrequently: true });
+        mctx.drawImage(sourceEl, 0, 0, sw, sh, 0, 0, mw, mh);
+        const cur = mctx.getImageData(0, 0, mw, mh).data;
+        if (!state.prevMotionData) {
+          state.prevMotionData = new Uint8ClampedArray(cur);
+          return 100;
+        }
+        let diff = 0;
+        for (let i = 0; i < cur.length; i += 16) {
+          if (Math.abs(cur[i] - state.prevMotionData[i]) > 24) diff++;
+        }
+        state.prevMotionData.set(cur);
+        return (diff / (cur.length / 16)) * 100;
       }
 
-      const tensor = new ort.Tensor('float32', floatData, [1, 3, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE]);
-      const feeds = {};
-      feeds[yoloSession.inputNames[0]] = tensor;
-      const results = await yoloSession.run(feeds);
-      const output = results[yoloSession.outputNames[0]];
-      const data = output.data; // shape [1, 5, 2100]
-      const numAnchors = output.dims[2]; // 2100
-
-      const candidates = [];
-      for (let i = 0; i < numAnchors; i++) {
-        const score = data[4 * numAnchors + i];
-        if (score < YOLO_CONF_THRESH) continue;
-
-        const cx = data[0 * numAnchors + i];
-        const cy = data[1 * numAnchors + i];
-        const w = data[2 * numAnchors + i];
-        const h = data[3 * numAnchors + i];
-
-        // Unpad & Rescale to original image coordinates
-        const x1 = ((cx - w / 2) - padX) / scale;
-        const y1 = ((cy - h / 2) - padY) / scale;
-        const bw = w / scale;
-        const bh = h / scale;
-
-        candidates.push({
-          x: Math.max(0, x1),
-          y: Math.max(0, y1),
-          w: Math.min(srcW - Math.max(0, x1), bw),
-          h: Math.min(srcH - Math.max(0, y1), bh),
-          score
+      // =======================================================================
+      // 5. Google Sheets LIVE Two-Way Sync & Admin Secret Verification
+      // =======================================================================
+      async function postToAppsScript(payload) {
+        if (!state.webhookUrl) return { status: "no_url" };
+        const res = await fetch(state.webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
         });
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (_) {
+          return { status: res.ok ? "success" : "error" };
+        }
       }
 
-      return applyNMS(candidates, YOLO_IOU_THRESH);
-    }
-
-    function applyNMS(boxes, iouThresh) {
-      boxes.sort((a, b) => b.score - a.score);
-      const kept = [];
-      while (boxes.length > 0) {
-        const cur = boxes.shift();
-        kept.push(cur);
-        boxes = boxes.filter(b => computeIoU(cur, b) < iouThresh);
+      async function syncRecordToSheet(rec) {
+        if (!state.webhookUrl) return;
+        try {
+          const resp = await postToAppsScript({
+            action: "append",
+            timestamp: rec.timestamp,
+            plate: rec.plate,
+            confidence: `${Number(rec.confidence).toFixed(1)}%`,
+            source: rec.source
+          });
+          rec.syncStatus = resp?.status === "success" ? "synced" : "error";
+        } catch (_) {
+          rec.syncStatus = "error";
+        }
+        saveLogs();
+        renderAll();
       }
-      return kept;
-    }
 
-    function computeIoU(a, b) {
-      const x1 = Math.max(a.x, b.x);
-      const y1 = Math.max(a.y, b.y);
-      const x2 = Math.min(a.x + a.w, b.x + b.w);
-      const y2 = Math.min(a.y + a.h, b.y + b.h);
-      const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-      const union = a.w * a.h + b.w * b.h - inter;
-      return union > 0 ? inter / union : 0;
-    }
+      async function retryPendingSheetRecords() {
+        if (!state.webhookUrl || state.isSyncingSheet) return;
+        const pendingItems = state.logs.filter((r) => r.syncStatus === "pending" || r.syncStatus === "error");
+        for (const item of pendingItems.slice(0, 5)) {
+          await syncRecordToSheet(item);
+        }
+      }
 
-    // ================= CAPTURE, CROP & OCR PIPELINE =================
-    async function captureAndProcess(isAuto = false, presetBox = null) {
-      if (isProcessing) return;
-      const video = document.getElementById('video');
-      if (video.readyState < 2) return;
+      async function pullLiveRecordsFromSheet(silent = true) {
+        if (!state.webhookUrl || state.isSyncingSheet) return;
+        state.isSyncingSheet = true;
+        try {
+          const res = await fetch(`${state.webhookUrl}?t=${Date.now()}`);
+          const data = await res.json();
+          if (data?.status === "success" && Array.isArray(data.records)) {
+            const remoteRows = data.records.map((r, idx) => ({
+              id: `sheet_${r.rowNumber || idx}_${r.timestamp}_${r.plate}`,
+              rowNumber: r.rowNumber,
+              timestamp: String(r.timestamp || ""),
+              plate: String(r.plate || ""),
+              confidence: parseFloat(String(r.confidence || "90").replace("%", "")) || 90,
+              source: String(r.source || "Google Sheet"),
+              syncStatus: "synced"
+            }));
 
-      triggerFlash();
-      capCanvas.width = video.videoWidth;
-      capCanvas.height = video.videoHeight;
-      capCtx.drawImage(video, 0, 0);
+            const unsyncedLocal = state.logs.filter((l) => l.syncStatus !== "synced");
+            for (const loc of unsyncedLocal) {
+              syncRecordToSheet(loc);
+            }
+            state.logs = [...unsyncedLocal, ...remoteRows];
+            saveLogs();
+            renderAll();
 
-      await processImageCanvas(capCanvas, presetBox);
-    }
+            const now = new Date();
+            el.lblSyncTime.textContent = `LIVE ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+            if (!silent) showToast(`ซิงก์ข้อมูล LIVE สำเร็จ (${remoteRows.length} รายการ)`);
+          }
+        } catch (_) {
+          if (!silent) showToast("ไม่สามารถดึงข้อมูล LIVE จาก Google Sheet ได้");
+        } finally {
+          state.isSyncingSheet = false;
+        }
+      }
 
-    async function handleFileUpload(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const img = new Image();
-      img.onload = async () => {
-        capCanvas.width = img.naturalWidth;
-        capCanvas.height = img.naturalHeight;
-        capCtx.drawImage(img, 0, 0);
-        await processImageCanvas(capCanvas, null);
-      };
-      img.src = URL.createObjectURL(file);
-      e.target.value = '';
-    }
+      function requestAdminAuth(callback) {
+        if (state.adminPassword) {
+          callback(state.adminPassword);
+          return;
+        }
+        state.pendingAdminAction = callback;
+        el.inputAdminPassword.value = "";
+        el.adminAuthHint.textContent = "ตรวจสอบกับ ADMIN_PASSWORD ใน Google Apps Script";
+        el.modalAdmin.hidden = false;
+        setTimeout(() => el.inputAdminPassword.focus(), 50);
+      }
 
-    async function processImageCanvas(sourceCanvas, presetBox = null) {
-      isProcessing = true;
-      document.getElementById('procBanner').classList.remove('hidden');
-
-      try {
-        let box = presetBox;
-        if (!box && yoloSession) {
-          const dets = await detectPlateYOLO(sourceCanvas);
-          if (dets.length > 0) box = dets[0];
+      async function verifyAndRunAdminAction(pwd) {
+        if (!state.webhookUrl) {
+          state.adminPassword = pwd;
+          try { sessionStorage.setItem(KEYS.ADMIN_SESSION, pwd); } catch (_) {}
+          updateAdminUI();
+          el.modalAdmin.hidden = true;
+          if (state.pendingAdminAction) state.pendingAdminAction(pwd);
+          state.pendingAdminAction = null;
+          return;
         }
 
-        // Crop with slight padding (8%) for clean OCR border
-        const cropCanvas = document.createElement('canvas');
-        const cCtx = cropCanvas.getContext('2d');
-        if (box) {
-          const padX = box.w * 0.08;
-          const padY = box.h * 0.10;
-          const sx = Math.max(0, box.x - padX);
-          const sy = Math.max(0, box.y - padY);
-          const sw = Math.min(sourceCanvas.width - sx, box.w + padX * 2);
-          const sh = Math.min(sourceCanvas.height - sy, box.h + padY * 2);
-          cropCanvas.width = Math.max(320, Math.round(sw * 2));
-          cropCanvas.height = Math.max(160, Math.round(sh * 2));
-          cCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, cropCanvas.width, cropCanvas.height);
+        el.btnAdminSubmit.disabled = true;
+        el.adminAuthHint.textContent = "กำลังตรวจสอบสิทธิ์กับ Google Sheet...";
+        try {
+          const resp = await postToAppsScript({ action: "verify_admin", adminPassword: pwd });
+          if (resp?.status === "success" && resp?.authorized) {
+            state.adminPassword = pwd;
+            try { sessionStorage.setItem(KEYS.ADMIN_SESSION, pwd); } catch (_) {}
+            updateAdminUI();
+            el.modalAdmin.hidden = true;
+            showToast("ยืนยันสิทธิ์ Admin สำเร็จ");
+            if (state.pendingAdminAction) state.pendingAdminAction(pwd);
+            state.pendingAdminAction = null;
+          } else {
+            el.adminAuthHint.textContent = resp?.message || "รหัสผ่าน Admin ไม่ถูกต้อง";
+          }
+        } catch (_) {
+          el.adminAuthHint.textContent = "เชื่อมต่อเซิร์ฟเวอร์ตรวจสอบสิทธิ์ไม่สำเร็จ";
+        } finally {
+          el.btnAdminSubmit.disabled = false;
+        }
+      }
+
+      async function executeDeleteRow(rec, adminPwd) {
+        state.logs = state.logs.filter((r) => r.id !== rec.id);
+        saveLogs();
+        renderAll();
+
+        if (!state.webhookUrl) {
+          showToast(`ลบรายการ ${rec.plate} แล้ว`);
+          return;
+        }
+
+        try {
+          const resp = await postToAppsScript({
+            action: "delete",
+            adminPassword: adminPwd,
+            plate: rec.plate,
+            timestamp: rec.timestamp,
+            rowNumber: rec.rowNumber || 0
+          });
+          if (resp?.status === "success") {
+            showToast(`ลบ ${rec.plate} ออกจาก Google Sheet แล้ว`);
+            pullLiveRecordsFromSheet(true);
+          } else if (resp?.code === "UNAUTHORIZED") {
+            state.adminPassword = "";
+            try { sessionStorage.removeItem(KEYS.ADMIN_SESSION); } catch (_) {}
+            updateAdminUI();
+            showToast("รหัสผ่าน Admin ไม่ถูกต้อง");
+            pullLiveRecordsFromSheet(true);
+          }
+        } catch (_) {
+          showToast("ส่งคำสั่งลบไปที่ Google Sheet ไม่สำเร็จ");
+        }
+      }
+
+      async function executeClearAll(adminPwd) {
+        state.logs = [];
+        saveLogs();
+        renderAll();
+        el.modalClear.hidden = true;
+
+        if (!state.webhookUrl) {
+          showToast("ล้างข้อมูลทั้งหมดแล้ว");
+          return;
+        }
+
+        try {
+          const resp = await postToAppsScript({ action: "clear", adminPassword: adminPwd });
+          if (resp?.status === "success") {
+            showToast("ล้างข้อมูลทั้งหน้าเว็บและ Google Sheet เรียบร้อย");
+          } else if (resp?.code === "UNAUTHORIZED") {
+            state.adminPassword = "";
+            try { sessionStorage.removeItem(KEYS.ADMIN_SESSION); } catch (_) {}
+            updateAdminUI();
+            showToast("รหัสผ่าน Admin ไม่ถูกต้อง");
+            pullLiveRecordsFromSheet(true);
+          } else {
+            showToast(resp?.message || "ล้างข้อมูลใน Google Sheet ไม่สำเร็จ");
+          }
+        } catch (_) {
+          showToast("ส่งคำสั่งล้างข้อมูลไปที่ Google Sheet ไม่สำเร็จ");
+        }
+      }
+
+      function saveLogs() {
+        try {
+          localStorage.setItem(KEYS.LOGS, JSON.stringify(state.logs.slice(0, 300)));
+        } catch (_) {}
+      }
+
+      function updateAdminUI() {
+        const unlocked = Boolean(state.adminPassword);
+        el.btnAdminBadge.classList.toggle("admin-unlocked", unlocked);
+        el.lblAdminBadge.textContent = unlocked ? "Admin ✓" : "Admin";
+        el.drawerAdminStatus.className = `tag-badge ${unlocked ? "tag-synced" : "tag-local"}`;
+        el.drawerAdminStatus.textContent = unlocked ? "ปลดล็อกแล้ว" : "ล็อกอยู่";
+        el.btnDrawerAdminToggle.textContent = unlocked ? "ล็อกสิทธิ์ Admin" : "ปลดล็อกสิทธิ์ Admin";
+      }
+
+      function syncSettingsUI() {
+        const hasUrl = Boolean(state.webhookUrl);
+        el.pillSheets.className = `pill ${hasUrl ? "is-ok" : "is-warn"}`;
+        el.lblSheets.textContent = hasUrl ? "Sheets LIVE" : "ยังไม่เชื่อม Sheets";
+        el.cfgSheetBadge.className = `tag-badge ${hasUrl ? "tag-synced" : "tag-local"}`;
+        el.cfgSheetBadge.textContent = hasUrl ? "เชื่อมต่อแล้ว" : "รอใส่ URL";
+        el.cfgSheetHint.textContent = hasUrl
+          ? "เชื่อมต่อฐานข้อมูล Google Sheet แบบ LIVE เรียบร้อยแล้ว"
+          : "กำหนดลิงก์ Web App URL ที่ตัวแปร DEFAULT_GOOGLE_SHEET_URL ในไฟล์บน GitHub";
+
+        el.cfgCooldown.value = String(state.cooldownSec);
+        el.lblCooldownVal.textContent = `${state.cooldownSec} วินาที`;
+        el.cfgPlateDist.value = String(state.minPlateWidthPct);
+        el.lblPlateDistVal.textContent = `${state.minPlateWidthPct}%`;
+        el.cfgInterval.value = String(state.intervalSec);
+        el.lblIntervalVal.textContent = `${state.intervalSec} วินาที`;
+        el.cfgMotion.value = String(state.motionThresholdPct);
+        el.lblMotionVal.textContent = `${state.motionThresholdPct}%`;
+        el.cfgConf.value = String(state.minConfidence);
+        el.lblConfVal.textContent = `${state.minConfidence}%`;
+        el.cfgDoubleConfirm.checked = state.doubleFrameConfirm;
+        el.cfgFullFrame.checked = state.fullFrameScan;
+        el.cfgTiltGuard.checked = state.guardTiltLock;
+        el.cfgRoi.checked = state.showRoi;
+        el.cfgSound.checked = state.soundEnabled;
+        el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
+      }
+
+      function loadState() {
+        try {
+          const savedSettings = JSON.parse(localStorage.getItem(KEYS.SETTINGS) || "null");
+          if (savedSettings && typeof savedSettings === "object") {
+            if (typeof savedSettings.cooldownSec === "number") state.cooldownSec = savedSettings.cooldownSec;
+            if (typeof savedSettings.minPlateWidthPct === "number") state.minPlateWidthPct = savedSettings.minPlateWidthPct;
+            if (typeof savedSettings.intervalSec === "number") state.intervalSec = savedSettings.intervalSec;
+            if (typeof savedSettings.motionThresholdPct === "number") state.motionThresholdPct = savedSettings.motionThresholdPct;
+            if (typeof savedSettings.minConfidence === "number") state.minConfidence = savedSettings.minConfidence;
+            if (typeof savedSettings.doubleFrameConfirm === "boolean") state.doubleFrameConfirm = savedSettings.doubleFrameConfirm;
+            if (typeof savedSettings.fullFrameScan === "boolean") state.fullFrameScan = savedSettings.fullFrameScan;
+            if (typeof savedSettings.guardTiltLock === "boolean") state.guardTiltLock = savedSettings.guardTiltLock;
+            if (typeof savedSettings.showRoi === "boolean") state.showRoi = savedSettings.showRoi;
+            if (typeof savedSettings.soundEnabled === "boolean") state.soundEnabled = savedSettings.soundEnabled;
+          }
+        } catch (_) {}
+
+        try {
+          const savedLogs = JSON.parse(localStorage.getItem(KEYS.LOGS) || "[]");
+          if (Array.isArray(savedLogs)) state.logs = savedLogs;
+        } catch (_) {}
+
+        try {
+          state.adminPassword = sessionStorage.getItem(KEYS.ADMIN_SESSION) || "";
+        } catch (_) {}
+
+        syncSettingsUI();
+        updateAdminUI();
+      }
+
+      async function initOcr() {
+        try {
+          let waitCount = 0;
+          while (!window.Tesseract && waitCount < 50) {
+            await new Promise((r) => setTimeout(r, 150));
+            waitCount++;
+          }
+          if (!window.Tesseract) {
+            throw new Error("ไม่พบไลบรารี Tesseract.js กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต");
+          }
+
+          el.ocrProgressLabel.textContent = "กำลังโหลดโมเดลตัวเลข + พยัญชนะไทยพร้อมกัน...";
+          el.ocrProgressPct.textContent = "30%";
+          el.ocrProgressBar.style.width = "30%";
+
+          const [engWorker, thaWorker] = await Promise.all([
+            window.Tesseract.createWorker("eng", 1, {
+              logger: (m) => {
+                if (m?.status !== "recognizing text" && typeof m?.progress === "number") {
+                  const pct = Math.min(95, Math.max(30, Math.round(30 + m.progress * 65)));
+                  el.ocrProgressPct.textContent = `${pct}%`;
+                  el.ocrProgressBar.style.width = `${pct}%`;
+                }
+              }
+            }),
+            window.Tesseract.createWorker("tha", 1)
+          ]);
+
+          await Promise.all([
+            engWorker.setParameters({
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "0123456789"
+            }),
+            thaWorker.setParameters({
+              load_system_dawg: "0",
+              load_freq_dawg: "0",
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: THAI_PLATE_CONSONANTS
+            })
+          ]);
+
+          state.engWorker = engWorker;
+          state.thaWorker = thaWorker;
+          state.ocrReady = true;
+
+          el.ocrProgressPct.textContent = "100%";
+          el.ocrProgressBar.style.width = "100%";
+          el.hudOcrStatus.textContent = "OCR: พร้อม";
+          el.telemetryMsg.textContent = "โมเดล OCR พร้อมทำงาน";
+          setTimeout(() => {
+            el.ocrBanner.hidden = true;
+          }, 350);
+          return true;
+        } catch (err) {
+          el.hudOcrStatus.textContent = "OCR: ผิดพลาด";
+          el.ocrProgressLabel.textContent = err?.message || "โหลดโมเดล OCR ไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ";
+          return false;
+        }
+      }
+
+      function registerPlate(rawPlate, confidence, bypassCooldown = false, sourceLabel = "Patrol Cam", elapsedMs = 0, plateCategory = "") {
+        const plate = cleanPlate(rawPlate);
+        if (!plate) return;
+        const nowMs = Date.now();
+        if (!bypassCooldown) {
+          const lastMs = state.recentPlates.get(plate) || 0;
+          if (nowMs - lastMs < state.cooldownSec * 1000) return;
+        }
+        state.recentPlates.set(plate, nowMs);
+        const category = plateCategory || classifyThaiPlateType(plate);
+
+        const rec = {
+          id: `${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: nowTimestamp(new Date(nowMs)),
+          plate,
+          category,
+          confidence: Number(confidence) || 90,
+          source: sourceLabel,
+          syncStatus: state.webhookUrl ? "pending" : "local"
+        };
+        state.logs.unshift(rec);
+        saveLogs();
+        renderAll();
+        playBeep();
+        el.telemetryMsg.textContent = `บันทึก ${plate} [${category}] (${rec.confidence.toFixed(1)}% • ${elapsedMs}ms)`;
+        if (state.webhookUrl) syncRecordToSheet(rec);
+      }
+
+      function renderAll() {
+        const total = state.logs.length;
+        const synced = state.logs.filter((r) => r.syncStatus === "synced").length;
+        const avg = total ? (state.logs.reduce((s, r) => s + Number(r.confidence || 0), 0) / total).toFixed(1) + "%" : "—";
+        el.kpiTotal.textContent = String(total);
+        el.kpiSynced.textContent = String(synced);
+        el.kpiAvg.textContent = avg;
+
+        if (total > 0) {
+          el.latestPlateBadge.className = "thai-plate-mini";
+          el.latestPlateBadge.textContent = state.logs[0].plate;
+          el.latestPlateType.hidden = false;
+          el.latestPlateType.textContent = state.logs[0].category || classifyThaiPlateType(state.logs[0].plate);
+          el.oledSummary.textContent = `ตรวจพบแล้ว ${total} คัน • ล่าสุด: ${state.logs[0].plate}`;
         } else {
-          // Center guide crop fallback
-          const sx = sourceCanvas.width * 0.12;
-          const sy = sourceCanvas.height * 0.26;
-          const sw = sourceCanvas.width * 0.76;
-          const sh = sourceCanvas.height * 0.48;
-          cropCanvas.width = sw;
-          cropCanvas.height = sh;
-          cCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+          el.latestPlateBadge.className = "thai-plate-mini is-empty";
+          el.latestPlateBadge.textContent = "รอการตรวจจับ";
+          el.latestPlateType.hidden = true;
+          el.oledSummary.textContent = "ตรวจพบแล้ว 0 คัน";
         }
 
-        // Show cropped preview
-        const preview = document.getElementById('cropPreview');
-        preview.src = cropCanvas.toDataURL('image/jpeg', 0.9);
-        preview.classList.remove('hidden');
-
-        // Image Enhancement (Grayscale + Adaptive Contrast)
-        enhanceForOCR(cCtx, cropCanvas.width, cropCanvas.height);
-
-        if (!ocrWorker) await initOCR();
-        const { data: { text } } = await ocrWorker.recognize(cropCanvas);
-        const parsed = parseThaiPlate(text);
-
-        document.getElementById('inpPlate').value = parsed.plate;
-        if (parsed.province) document.getElementById('inpProvince').value = parsed.province;
-
-        evaluateMatch(parsed.plate, parsed.province);
-        playBeep(parsed.plate ? 880 : 440);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        isProcessing = false;
-        document.getElementById('procBanner').classList.add('hidden');
-      }
-    }
-
-    function enhanceForOCR(ctx, w, h) {
-      const imgData = ctx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        // Contrast stretch
-        const enhanced = Math.min(255, Math.max(0, (gray - 110) * 1.45 + 128));
-        d[i] = d[i + 1] = d[i + 2] = enhanced;
-      }
-      ctx.putImageData(imgData, 0, 0);
-    }
-
-    function parseThaiPlate(rawText) {
-      const cleaned = rawText.replace(/[^\u0E00-\u0E7F0-9A-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
-      let foundProvince = '';
-      for (const prov of THAI_PROVINCES) {
-        if (cleaned.includes(prov)) {
-          foundProvince = prov;
-          break;
-        }
-      }
-      // Fuzzy match short province cues
-      if (!foundProvince) {
-        if (/กรุงเทพ|กทม/.test(cleaned)) foundProvince = 'กรุงเทพมหานคร';
-        else if (/ชลบุรี/.test(cleaned)) foundProvince = 'ชลบุรี';
-        else if (/ระยอง/.test(cleaned)) foundProvince = 'ระยอง';
-        else if (/สมุทรปราการ/.test(cleaned)) foundProvince = 'สมุทรปราการ';
-        else if (/ฉะเชิงเทรา/.test(cleaned)) foundProvince = 'ฉะเชิงเทรา';
-      }
-
-      // Extract standard Thai plate patterns (e.g., 1กก 1234, กข 1234, 70-1234)
-      const noProv = foundProvince ? cleaned.replace(foundProvince, '') : cleaned;
-      const plateMatch = noProv.match(/([0-9]?[\u0E01-\u0E2E]{1,3}\s*[0-9]{1,4}|[0-9]{2}\s*[0-9]{4})/);
-      const plate = plateMatch ? plateMatch[0].replace(/\s+/g, ' ').trim() : noProv.slice(0, 12).trim();
-
-      return { plate, province: foundProvince };
-    }
-
-    function normalizeKey(str) {
-      return (str || '').toUpperCase().replace(/[^0-9A-Z\u0E01-\u0E2E]/g, '');
-    }
-
-    function evaluateMatch(plate, province) {
-      const pill = document.getElementById('resStatusPill');
-      const box = document.getElementById('ownerInfoBox');
-      const pKey = normalizeKey(plate);
-      const provKey = normalizeKey(province);
-
-      const match = vehicleDB.find(v => {
-        const dbP = normalizeKey(v.plate);
-        const dbProv = normalizeKey(v.province);
-        return dbP === pKey && (!provKey || !dbProv || dbProv === provKey);
-      });
-
-      if (match) {
-        const isBlack = match.status === 'เฝ้าระวัง';
-        pill.textContent = isBlack ? `เตือน: ${match.status}` : `ลงทะเบียนแล้ว (${match.status})`;
-        pill.className = isBlack
-          ? 'mt-0.5 inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40'
-          : 'mt-0.5 inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
-        box.classList.remove('hidden');
-        box.innerHTML = `
-          <div class="flex justify-between"><span class="text-slate-400">ผู้ขับ/เจ้าของ:</span><span class="font-bold text-white">${match.owner || '-'}</span></div>
-          <div class="flex justify-between"><span class="text-slate-400">สังกัด/ประเภท:</span><span class="font-bold text-slate-200">${match.dept || '-'}</span></div>
-        `;
-      } else {
-        pill.textContent = plate ? 'รถนอกระบบ / ยังไม่ลงทะเบียน' : 'อ่านค่าไม่ชัดเจน กรุณาตรวจสอบ';
-        pill.className = 'mt-0.5 inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
-        box.classList.add('hidden');
-      }
-    }
-
-    // ================= RECORDS, DB & CLOUD SYNC =================
-    function saveScanRecord(direction) {
-      const plate = document.getElementById('inpPlate').value.trim().toUpperCase();
-      const province = document.getElementById('inpProvince').value.trim();
-      if (!plate) return alert('กรุณาระบุเลขทะเบียนรถก่อนบันทึก');
-
-      const match = vehicleDB.find(v => normalizeKey(v.plate) === normalizeKey(plate));
-      const record = {
-        id: Date.now(),
-        timestamp: new Date().toLocaleString('th-TH'),
-        plate,
-        province: province || (match ? match.province : '-'),
-        direction,
-        owner: match ? match.owner : 'บุคคลภายนอก',
-        status: match ? match.status : 'ไม่พบในฐานข้อมูล'
-      };
-
-      scanLogs.unshift(record);
-      localStorage.setItem('alpr_logs_v2', JSON.stringify(scanLogs));
-      renderLogs();
-      pushToCloud('addLog', record);
-      playBeep(1046);
-    }
-
-    function addVehicleDB() {
-      const plate = document.getElementById('dbPlate').value.trim().toUpperCase();
-      const province = document.getElementById('dbProv').value.trim();
-      const owner = document.getElementById('dbOwner').value.trim();
-      const dept = document.getElementById('dbDept').value.trim();
-      const status = document.getElementById('dbStatus').value;
-      if (!plate) return alert('กรุณากรอกเลขทะเบียน');
-
-      const item = { id: Date.now(), plate, province, owner, dept, status };
-      vehicleDB.unshift(item);
-      localStorage.setItem('alpr_db_v2', JSON.stringify(vehicleDB));
-      ['dbPlate', 'dbProv', 'dbOwner', 'dbDept'].forEach(id => document.getElementById(id).value = '');
-      renderDB();
-      pushToCloud('addVehicle', item);
-    }
-
-    function deleteVehicleDB(id) {
-      if (!confirm('ลบทะเบียนนี้ออกจากฐานข้อมูล?')) return;
-      vehicleDB = vehicleDB.filter(v => v.id !== id);
-      localStorage.setItem('alpr_db_v2', JSON.stringify(vehicleDB));
-      renderDB();
-    }
-
-    function renderLogs() {
-      document.getElementById('logCount').textContent = scanLogs.length;
-      const el = document.getElementById('logsContainer');
-      if (!scanLogs.length) {
-        el.innerHTML = '<p class="text-center text-xs text-slate-500 py-8">ยังไม่มีประวัติการบันทึก</p>';
-        return;
-      }
-      el.innerHTML = scanLogs.map(l => `
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-extrabold text-sm text-white">${l.plate}</span>
-              <span class="text-[11px] text-emerald-400 font-bold">${l.province}</span>
-            </div>
-            <div class="text-[10px] text-slate-400">${l.timestamp} • ${l.owner}</div>
-          </div>
-          <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold ${l.direction === 'เข้า' ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/20 text-amber-300'}">${l.direction}</span>
-        </div>
-      `).join('');
-    }
-
-    function renderDB() {
-      document.getElementById('dbCount').textContent = vehicleDB.length;
-      const q = (document.getElementById('dbSearch')?.value || '').toLowerCase();
-      const filtered = vehicleDB.filter(v =>
-        (v.plate + v.province + v.owner + v.dept).toLowerCase().includes(q)
-      );
-      const el = document.getElementById('dbContainer');
-      if (!filtered.length) {
-        el.innerHTML = '<p class="text-center text-xs text-slate-500 py-8">ไม่พบข้อมูลทะเบียนรถ</p>';
-        return;
-      }
-      el.innerHTML = filtered.map(v => `
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-extrabold text-sm text-white">${v.plate}</span>
-              <span class="text-[11px] text-slate-400">${v.province || ''}</span>
-              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300">${v.status}</span>
-            </div>
-            <div class="text-[11px] text-slate-400">${v.owner || '-'} (${v.dept || '-'})</div>
-          </div>
-          <button onclick="deleteVehicleDB(${v.id})" class="px-2 py-1 rounded bg-rose-500/20 text-rose-300 text-[11px] font-bold">ลบ</button>
-        </div>
-      `).join('');
-    }
-
-    function saveGasUrl() {
-      gasUrl = document.getElementById('gasUrlInput').value.trim();
-      localStorage.setItem('alpr_gas_url', gasUrl);
-      if (gasUrl) syncFromCloud();
-    }
-
-    async function pushToCloud(action, payload) {
-      if (!gasUrl) return;
-      try {
-        await fetch(gasUrl, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, payload })
+        const q = el.searchInput.value.trim().toUpperCase();
+        const items = state.logs.filter((it) => {
+          const matchQ = !q || it.plate.includes(q);
+          const matchF = state.activeFilter === "all" ||
+            (state.activeFilter === "synced" && it.syncStatus === "synced") ||
+            (state.activeFilter === "unsynced" && it.syncStatus !== "synced");
+          return matchQ && matchF;
         });
-      } catch (e) { console.warn('Cloud push failed', e); }
-    }
 
-    async function syncFromCloud() {
-      if (!gasUrl) return;
-      const badge = document.getElementById('syncBadge');
-      badge.textContent = 'Syncing...';
-      try {
-        const res = await fetch(gasUrl + '?action=sync');
-        const data = await res.json();
-        if (Array.isArray(data.vehicles)) {
-          vehicleDB = data.vehicles;
-          localStorage.setItem('alpr_db_v2', JSON.stringify(vehicleDB));
-          renderDB();
+        el.logFeed.textContent = "";
+        if (!items.length) {
+          el.logFeed.innerHTML = `<div class="empty-box"><strong>ยังไม่มีประวัติการตรวจจับ</strong><span>เปิดกล้องสแกน อัปโหลดรูป หรือกด "จำลองรถผ่าน" เพื่อเริ่มทดสอบ</span></div>`;
+          return;
         }
-        badge.textContent = 'Synced';
-      } catch (e) {
-        badge.textContent = 'Offline';
+
+        items.forEach((it) => {
+          const badgeClass = it.syncStatus === "synced" ? "tag-synced" : (it.syncStatus === "error" ? "tag-err" : "tag-local");
+          const badgeText = it.syncStatus === "synced" ? "Sheets LIVE" : (it.syncStatus === "error" ? "รอส่งซ้ำ" : "ในเครื่อง");
+          const catLabel = it.category || classifyThaiPlateType(it.plate);
+          const card = document.createElement("article");
+          card.className = "log-card";
+          card.innerHTML = `
+            <div class="log-info">
+              <div class="thai-plate-mini">${it.plate}</div>
+              <div class="log-details">
+                <div class="log-meta-row tabular">
+                  <span>${it.timestamp} • ${Number(it.confidence).toFixed(1)}%</span>
+                  <span class="tag-badge tag-type">${catLabel}</span>
+                  <span class="tag-badge ${badgeClass}">${badgeText}</span>
+                </div>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="btn btn-sm" data-action="edit" data-id="${it.id}">แก้ไข</button>
+              <button type="button" class="btn btn-danger btn-icon-only" data-action="delete" data-id="${it.id}" aria-label="ลบรายการ">🗑</button>
+            </div>`;
+          el.logFeed.appendChild(card);
+        });
       }
-    }
 
-    function exportLogsCSV() {
-      if (!scanLogs.length) return;
-      const header = '\uFEFFวันเวลา,เลขทะเบียน,จังหวัด,สถานะเข้าออก,ผู้ขับ,กลุ่มสิทธิ์\n';
-      const rows = scanLogs.map(l => `"${l.timestamp}","${l.plate}","${l.province}","${l.direction}","${l.owner}","${l.status}"`).join('\n');
-      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `ALPR_Logs_${new Date().toISOString().slice(0,10)}.csv`;
-      a.click();
-    }
+      // =======================================================================
+      // 6. Camera, Wake Lock, Orientation Level Gauge, Torch & Zoom
+      // =======================================================================
+      async function enableWakeLock() {
+        if (!("wakeLock" in navigator)) return;
+        try {
+          state.wakeLock = await navigator.wakeLock.request("screen");
+          el.pillWakeLock.classList.add("is-ok");
+          el.lblWakeLock.textContent = "จอเปิดตลอดเวลา: ทำงาน";
+        } catch (_) {}
+      }
 
-    function clearLogs() {
-      if (!confirm('ยืนยันล้างประวัติการสแกนทั้งหมด?')) return;
-      scanLogs = [];
-      localStorage.setItem('alpr_logs_v2', '[]');
-      renderLogs();
-    }
+      function setupTiltSensor() {
+        window.addEventListener("deviceorientation", (ev) => {
+          if (typeof ev.gamma !== "number" || typeof ev.beta !== "number") return;
+          state.hasOrientationSensor = true;
+          const roll = Math.max(-45, Math.min(45, ev.gamma));
+          state.signedTiltDeg = Math.round(roll);
+          state.currentTiltDeg = Math.abs(state.signedTiltDeg);
+          state.isPhoneLowered = ev.beta < 18 || ev.beta > 155;
 
-    // ================= UI HELPERS =================
-    function switchTab(tab) {
-      ['scan', 'logs', 'db'].forEach(t => {
-        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
-        const btn = document.getElementById(`tab-${t}`);
-        btn.className = t === tab
-          ? 'py-2.5 border-b-2 border-emerald-400 text-emerald-400 bg-slate-800/40'
-          : 'py-2.5 border-b-2 border-transparent text-slate-400';
-      });
-    }
+          const overLimit = state.currentTiltDeg > 15;
+          el.hudTiltStatus.textContent = overLimit ? `เอียง ${state.currentTiltDeg}°! เกิน 15°` : `มุมเอียง: ${state.currentTiltDeg}° ✓`;
+          el.hudTiltStatus.className = `hud-chip tabular ${overLimit ? "tilt-warn" : "tilt-ok"}`;
+          el.roiFrame.classList.toggle("is-tilted", overLimit);
+          el.levelHorizonLine.style.transform = `rotate(${-state.signedTiltDeg}deg)`;
+        });
+      }
 
-    function toggleAutoShutter() {
-      autoShutter = !autoShutter;
-      const btn = document.getElementById('btnAuto');
-      btn.textContent = `Auto Shutter: ${autoShutter ? 'ON' : 'OFF'}`;
-      btn.className = autoShutter
-        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600/90 text-white shadow'
-        : 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-slate-300 border border-slate-700';
-    }
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast("เบราว์เซอร์นี้ไม่รองรับการเปิดกล้องสด กรุณาเปิดใน Chrome/Safari หรือใช้อัปโหลดรูป");
+          return;
+        }
+        el.previewImg.style.display = "none";
+        el.video.style.display = "block";
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+            audio: false
+          });
+          state.stream = stream;
+          el.video.srcObject = stream;
+          await el.video.play();
 
-    function switchCamera() {
-      facingMode = facingMode === 'environment' ? 'user' : 'environment';
-      startCamera();
-    }
+          const track = stream.getVideoTracks()[0];
+          const caps = track?.getCapabilities ? track.getCapabilities() : {};
+          el.btnTorch.hidden = !caps.torch;
+          if (caps.zoom) {
+            state.hardwareZoomSupported = true;
+            el.btnZoom.hidden = false;
+          }
 
-    async function setZoom(val) {
-      document.getElementById('zoomVal').textContent = `${parseFloat(val).toFixed(1)}x`;
-      const track = videoStream?.getVideoTracks()[0];
-      if (track) await track.applyConstraints({ advanced: [{ zoom: parseFloat(val) }] });
-    }
+          state.isScanning = true;
+          el.viewportBox.classList.add("is-scanning");
+          el.viewportCover.hidden = true;
+          el.btnViewportShutter.hidden = false;
+          el.roiOverlay.classList.toggle("is-hidden", !state.showRoi);
+          el.btnSnapNow.disabled = false;
+          el.hudCamStatus.textContent = "LIVE SCAN";
+          el.lblToggleCam.textContent = "พักการสแกน";
+          enableWakeLock();
 
-    async function toggleTorch() {
-      const track = videoStream?.getVideoTracks()[0];
-      if (!track) return;
-      torchOn = !torchOn;
-      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
-    }
+          if (state.scanTimer) clearInterval(state.scanTimer);
+          state.scanTimer = setInterval(() => {
+            if (state.isScanning && !state.isProcessing && el.video.readyState >= 2) {
+              analyzeFrame(el.video, false);
+            }
+          }, Math.round(state.intervalSec * 1000));
+        } catch (_) {
+          showToast("หน้าต่าง Preview บล็อกกล้อง — กรุณากดเปิดใน Chrome/Safari หรือใช้ปุ่ม 'อัปโหลดรูป' / 'จำลองรถผ่าน'");
+        }
+      }
 
-    function triggerFlash() {
-      const fx = document.getElementById('flashFx');
-      fx.style.opacity = '0.75';
-      setTimeout(() => fx.style.opacity = '0', 140);
-    }
+      function stopCamera() {
+        state.jobSeq++;
+        if (state.scanTimer) { clearInterval(state.scanTimer); state.scanTimer = null; }
+        if (state.resumePreviewTimer) { clearTimeout(state.resumePreviewTimer); state.resumePreviewTimer = null; }
+        if (state.stream) { state.stream.getTracks().forEach((t) => t.stop()); state.stream = null; }
+        state.isScanning = false;
+        state.torchOn = false;
+        el.livePlateBox.hidden = true;
+        el.btnTorch.classList.remove("btn-torch-on");
+        el.viewportBox.classList.remove("is-scanning");
+        el.hudCamStatus.textContent = "STANDBY";
+        el.lblToggleCam.textContent = "เปิดกล้องสแกน";
+        if (el.previewImg.style.display !== "block") {
+          el.btnSnapNow.disabled = true;
+          el.btnViewportShutter.hidden = true;
+        }
+      }
 
-    function playBeep(freq = 880) {
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.frequency.value = freq;
-        gain.gain.value = 0.08;
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.12);
-      } catch (e) {}
-    }
+      function renderSyntheticPlateToPreview(sample) {
+        const sc = document.createElement("canvas");
+        sc.width = 640;
+        sc.height = 480;
+        const ctx = sc.getContext("2d");
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(0, 0, 640, 480);
+
+        const isYellow = sample.type.includes("เหลือง");
+        const isMoto = sample.rows.length > 1;
+        const pw = isMoto ? 340 : 480;
+        const ph = isMoto ? 260 : 210;
+        const px = (640 - pw) / 2;
+        const py = (480 - ph) / 2;
+
+        ctx.fillStyle = isYellow ? "#facc15" : "#f8fafc";
+        ctx.beginPath();
+        ctx.roundRect(px, py, pw, ph, 16);
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.roundRect(px + 6, py + 6, pw - 12, ph - 12, 12);
+        ctx.stroke();
+
+        ctx.fillStyle = "#0f172a";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (isMoto) {
+          ctx.font = "bold 62px sans-serif";
+          ctx.fillText(sample.rows[0], 320, py + 65);
+          ctx.font = "bold 28px sans-serif";
+          ctx.fillText("กรุงเทพมหานคร", 320, py + 132);
+          ctx.font = "bold 68px sans-serif";
+          ctx.fillText(sample.rows[1], 320, py + 200);
+        } else {
+          ctx.font = "bold 76px sans-serif";
+          ctx.fillText(sample.rows[0], 320, py + 84);
+          ctx.font = "bold 30px sans-serif";
+          ctx.fillText("กรุงเทพมหานคร", 320, py + 162);
+        }
+
+        el.video.style.display = "none";
+        el.previewImg.src = sc.toDataURL("image/png");
+        el.previewImg.style.display = "block";
+        el.viewportCover.hidden = true;
+        el.btnViewportShutter.hidden = false;
+        el.roiOverlay.classList.add("is-hidden");
+        el.hudCamStatus.textContent = "SIMULATOR SCAN";
+        el.btnSnapNow.disabled = false;
+      }
+
+      function bindEvents() {
+        el.btnOpenSettings?.addEventListener("click", () => el.settingsDrawer.classList.add("is-open"));
+        el.btnCloseSettings?.addEventListener("click", () => el.settingsDrawer.classList.remove("is-open"));
+        el.settingsDrawer?.addEventListener("click", (e) => { if (e.target === el.settingsDrawer) el.settingsDrawer.classList.remove("is-open"); });
+
+        el.cfgCooldown?.addEventListener("input", () => (el.lblCooldownVal.textContent = `${el.cfgCooldown.value} วินาที`));
+        el.cfgPlateDist?.addEventListener("input", () => (el.lblPlateDistVal.textContent = `${el.cfgPlateDist.value}%`));
+        el.cfgInterval?.addEventListener("input", () => (el.lblIntervalVal.textContent = `${el.cfgInterval.value} วินาที`));
+        el.cfgMotion?.addEventListener("input", () => (el.lblMotionVal.textContent = `${el.cfgMotion.value}%`));
+        el.cfgConf?.addEventListener("input", () => (el.lblConfVal.textContent = `${el.cfgConf.value}%`));
+
+        el.btnSaveSettings?.addEventListener("click", () => {
+          state.cooldownSec = Number(el.cfgCooldown.value);
+          state.minPlateWidthPct = Number(el.cfgPlateDist.value);
+          state.intervalSec = Number(el.cfgInterval.value);
+          state.motionThresholdPct = Number(el.cfgMotion.value);
+          state.minConfidence = Number(el.cfgConf.value);
+          state.doubleFrameConfirm = el.cfgDoubleConfirm.checked;
+          state.fullFrameScan = el.cfgFullFrame.checked;
+          state.guardTiltLock = el.cfgTiltGuard.checked;
+          state.showRoi = el.cfgRoi.checked;
+          state.soundEnabled = el.cfgSound.checked;
+          try {
+            localStorage.setItem(KEYS.SETTINGS, JSON.stringify({
+              cooldownSec: state.cooldownSec,
+              minPlateWidthPct: state.minPlateWidthPct,
+              intervalSec: state.intervalSec,
+              motionThresholdPct: state.motionThresholdPct,
+              minConfidence: state.minConfidence,
+              doubleFrameConfirm: state.doubleFrameConfirm,
+              fullFrameScan: state.fullFrameScan,
+              guardTiltLock: state.guardTiltLock,
+              showRoi: state.showRoi,
+              soundEnabled: state.soundEnabled
+            }));
+          } catch (_) {}
+          syncSettingsUI();
+          el.settingsDrawer.classList.remove("is-open");
+          showToast("บันทึกการตั้งค่าแล้ว");
+        });
+
+        el.btnTestSheets?.addEventListener("click", () => {
+          if (!state.webhookUrl) return showToast("กรุณาใส่ DEFAULT_GOOGLE_SHEET_URL ในโค้ดบน GitHub ก่อน");
+          registerPlate("ทดสอบ9999", 99.9, true, "Connection Test", 1);
+          showToast("ส่งข้อมูลทดสอบไปที่ Google Sheet แล้ว");
+        });
+
+        el.btnToggleCam?.addEventListener("click", () => {
+          if (state.isScanning) {
+            stopCamera();
+            el.viewportCover.hidden = false;
+          } else {
+            startCamera();
+          }
+        });
+        el.btnCoverStart?.addEventListener("click", startCamera);
+
+        const snapNowHandler = () => {
+          const target = (state.isScanning && el.video.style.display !== "none") ? el.video : el.previewImg;
+          analyzeFrame(target, true);
+        };
+        el.btnSnapNow?.addEventListener("click", snapNowHandler);
+        el.btnViewportShutter?.addEventListener("click", snapNowHandler);
+
+        el.btnTorch?.addEventListener("click", async () => {
+          const track = state.stream?.getVideoTracks?.()[0];
+          if (!track) return;
+          state.torchOn = !state.torchOn;
+          try {
+            await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
+            el.btnTorch.classList.toggle("btn-torch-on", state.torchOn);
+          } catch (_) {}
+        });
+
+        el.btnZoom?.addEventListener("click", async () => {
+          state.zoomIdx = (state.zoomIdx + 1) % ZOOM_LEVELS.length;
+          const z = ZOOM_LEVELS[state.zoomIdx];
+          el.btnZoom.textContent = `${z.toFixed(1)}x`;
+          const track = state.stream?.getVideoTracks?.()[0];
+          if (track && state.hardwareZoomSupported) {
+            try { await track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (_) {}
+          }
+        });
+
+        const pick = () => el.filePicker?.click();
+        el.btnUploadImg?.addEventListener("click", pick);
+        el.btnCoverUpload?.addEventListener("click", pick);
+        el.filePicker?.addEventListener("change", (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          stopCamera();
+          state.jobSeq++;
+          state.isProcessing = false;
+          const url = URL.createObjectURL(f);
+          el.previewImg.onload = () => {
+            el.video.style.display = "none";
+            el.previewImg.style.display = "block";
+            el.viewportCover.hidden = true;
+            el.btnViewportShutter.hidden = false;
+            el.roiOverlay.classList.add("is-hidden");
+            el.hudCamStatus.textContent = "PHOTO SCAN";
+            el.btnSnapNow.disabled = false;
+            analyzeFrame(el.previewImg, true);
+            URL.revokeObjectURL(url);
+          };
+          el.previewImg.src = url;
+          e.target.value = "";
+        });
+
+        const sim = () => {
+          stopCamera();
+          const s = DEMO_PLATES[state.simIdx++ % DEMO_PLATES.length];
+          renderSyntheticPlateToPreview(s);
+          triggerShutterFlash();
+          playShutterSoundAndVibrate();
+
+          const tctx = el.roiThumb.getContext("2d");
+          tctx.fillStyle = "#ffffff";
+          tctx.fillRect(0, 0, el.roiThumb.width, el.roiThumb.height);
+          tctx.fillStyle = "#0f172a";
+          tctx.font = "bold 40px sans-serif";
+          tctx.textAlign = "center";
+          tctx.textBaseline = "middle";
+          tctx.fillText(s.plate, el.roiThumb.width / 2, el.roiThumb.height / 2);
+
+          el.bwGlyphInfo.hidden = false;
+          el.bwGlyphInfo.textContent = `ขาวดำจำลอง: ${s.plate.replace("-", "").length} หลัก`;
+          registerPlate(s.plate, s.conf, true, `Simulator (${s.type})`, 12, s.type);
+          finishShutterStopwatch(`✅ บันทึกจำลอง: ${s.plate} (0.01s)`, "ok", 2000);
+          showToast(`ทดสอบสแกนทะเบียน ${s.plate} (${s.type}) สำเร็จ`);
+        };
+        el.btnSimCar?.addEventListener("click", sim);
+        el.btnCoverSim?.addEventListener("click", sim);
+
+        el.btnSyncNow?.addEventListener("click", () => {
+          if (!state.webhookUrl) {
+            showToast("โหมดออฟไลน์ในเครื่อง (ยังไม่ได้ใส่ URL Google Sheet)");
+            return;
+          }
+          pullLiveRecordsFromSheet(false);
+        });
+
+        el.btnExportCsv?.addEventListener("click", () => {
+          if (!state.logs.length) return showToast("ไม่มีข้อมูลสำหรับส่งออก");
+          const csv = "\uFEFFTimestamp,License_Plate,Confidence,Source\n" +
+            state.logs.map((r) => `"${r.timestamp}","${r.plate}","${Number(r.confidence).toFixed(1)}%","${r.source}"`).join("\n");
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+          a.download = `thai_alpr_${new Date().toISOString().slice(0, 10)}.csv`;
+          a.click();
+          showToast("ส่งออกไฟล์ CSV เรียบร้อยแล้ว");
+        });
+
+        el.btnClearAll?.addEventListener("click", () => {
+          requestAdminAuth(() => { el.modalClear.hidden = false; });
+        });
+        el.btnClearCancel?.addEventListener("click", () => (el.modalClear.hidden = true));
+        el.btnClearConfirm?.addEventListener("click", () => {
+          requestAdminAuth((pwd) => executeClearAll(pwd));
+        });
+
+        el.logFeed?.addEventListener("click", (e) => {
+          const b = e.target.closest("[data-action]");
+          if (!b) return;
+          const id = b.dataset.id;
+          const rec = state.logs.find((r) => String(r.id) === id);
+          if (!rec) return;
+
+          if (b.dataset.action === "delete") {
+            requestAdminAuth((pwd) => executeDeleteRow(rec, pwd));
+          } else if (b.dataset.action === "edit") {
+            state.editingId = id;
+            el.inputEditPlate.value = rec.plate;
+            el.modalEdit.hidden = false;
+          }
+        });
+
+        el.btnEditClose?.addEventListener("click", () => (el.modalEdit.hidden = true));
+        el.btnEditCancel?.addEventListener("click", () => (el.modalEdit.hidden = true));
+        el.btnEditSave?.addEventListener("click", async () => {
+          const rec = state.logs.find((r) => String(r.id) === state.editingId);
+          if (rec) {
+            const oldPlate = rec.plate;
+            const newPlate = cleanPlate(el.inputEditPlate.value) || el.inputEditPlate.value.trim();
+            rec.plate = newPlate;
+            rec.category = classifyThaiPlateType(newPlate);
+            saveLogs();
+            renderAll();
+            showToast(`แก้ไขเป็น ${newPlate} แล้ว`);
+            if (state.webhookUrl) {
+              try {
+                await postToAppsScript({
+                  action: "update",
+                  oldPlate,
+                  oldTimestamp: rec.timestamp,
+                  timestamp: rec.timestamp,
+                  plate: newPlate,
+                  confidence: `${Number(rec.confidence).toFixed(1)}%`,
+                  source: rec.source
+                });
+              } catch (_) {}
+            }
+          }
+          el.modalEdit.hidden = true;
+        });
+
+        const toggleAdmin = () => {
+          if (state.adminPassword) {
+            state.adminPassword = "";
+            try { sessionStorage.removeItem(KEYS.ADMIN_SESSION); } catch (_) {}
+            updateAdminUI();
+            showToast("ล็อกสิทธิ์ Admin เรียบร้อย");
+          } else {
+            requestAdminAuth(() => {});
+          }
+        };
+        el.btnAdminBadge?.addEventListener("click", toggleAdmin);
+        el.btnDrawerAdminToggle?.addEventListener("click", toggleAdmin);
+        el.formAdminAuth?.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const pwd = el.inputAdminPassword.value.trim();
+          if (pwd) verifyAndRunAdminAction(pwd);
+        });
+        el.btnAdminClose?.addEventListener("click", () => (el.modalAdmin.hidden = true));
+        el.btnAdminCancel?.addEventListener("click", () => (el.modalAdmin.hidden = true));
+
+        window.addEventListener("beforeinstallprompt", (e) => {
+          e.preventDefault();
+          state.deferredInstallPrompt = e;
+        });
+        el.btnInstallPwa?.addEventListener("click", async () => {
+          if (state.deferredInstallPrompt) {
+            state.deferredInstallPrompt.prompt();
+            state.deferredInstallPrompt = null;
+          } else {
+            el.modalPwa.hidden = false;
+          }
+        });
+        el.btnPwaClose?.addEventListener("click", () => (el.modalPwa.hidden = true));
+        el.btnPwaOk?.addEventListener("click", () => (el.modalPwa.hidden = true));
+
+        el.searchInput?.addEventListener("input", renderAll);
+        el.filterChips.forEach((c) => c.addEventListener("click", () => {
+          state.activeFilter = c.dataset.filter;
+          el.filterChips.forEach((x) => x.classList.toggle("is-active", x === c));
+          renderAll();
+        }));
+
+        el.btnOledDim?.addEventListener("click", () => {
+          el.oledScreen.hidden = false;
+          el.oledTime.textContent = new Date().toTimeString().slice(0, 8);
+          state.oledTimer = setInterval(() => {
+            el.oledTime.textContent = new Date().toTimeString().slice(0, 8);
+          }, 1000);
+        });
+        el.oledScreen?.addEventListener("click", () => {
+          el.oledScreen.hidden = true;
+          if (state.oledTimer) { clearInterval(state.oledTimer); state.oledTimer = null; }
+        });
+      }
+
+      function bootstrapApp() {
+        setupPwaManifestAndIcons();
+        setupTiltSensor();
+        loadState();
+        bindEvents();
+        renderAll();
+        initYoloModel();
+        state.ocrInitPromise = initOcr();
+
+        if (state.webhookUrl) {
+          pullLiveRecordsFromSheet(true);
+          state.sheetPollTimer = setInterval(() => pullLiveRecordsFromSheet(true), SHEET_POLL_INTERVAL_MS);
+          state.offlineRetryTimer = setInterval(() => retryPendingSheetRecords(), OFFLINE_RETRY_INTERVAL_MS);
+        }
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bootstrapApp);
+      } else {
+        bootstrapApp();
+      }
+    })();
   </script>
 </body>
 </html>
