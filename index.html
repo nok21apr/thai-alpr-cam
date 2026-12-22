@@ -1568,14 +1568,14 @@
           return "2";
         }
         // เลข 5: ขีดบน + บนซ้ายทึบ + เส้นพาดกลาง + ล่างขวาทึบ + บนขวาเปิดโล่ง
-        if (topBar > 0.44 && upLeft > 0.40 && upRight < 0.28 && midBar > 0.38 && loRight > 0.40) {
+        if (topBar > 0.40 && upLeft > 0.36 && upRight < 0.30 && midBar > 0.34 && loRight > 0.36 && botBar > 0.34) {
           return "5";
         }
         // เลข 3: บนซ้ายและล่างซ้ายเปิดโล่ง + ด้านขวาทึบทั้งบนและล่าง
-        if (topBar > 0.40 && botBar > 0.42 && upLeft < 0.28 && loLeft < 0.28 && upRight > 0.38 && loRight > 0.38) {
+        if (topBar > 0.38 && botBar > 0.38 && upLeft < 0.30 && loLeft < 0.30 && upRight > 0.36 && loRight > 0.36) {
           return "3";
         }
-        return loRight > 0.42 ? "9" : "2";
+        return "";
       }
 
       function renderCleanGlyphStrip(targetCanvas, mask, maskW, glyphs, scale = 1.65, extraGap = 16) {
@@ -1660,10 +1660,10 @@
         const ocrDigit = String(res?.data?.text || "").replace(/\D/g, "").slice(0, 1);
         const conf = Number(res?.data?.confidence || 82);
 
-        if (!ocrDigit) return { digit: geomDigit, conf: 84 };
-        if ((ocrDigit === "0" || ocrDigit === "2") && geomDigit === "9") return { digit: "9", conf: Math.max(conf, 88) };
-        if (ocrDigit === "9" && geomDigit === "0") return { digit: "0", conf: Math.max(conf, 86) };
-        return { digit: ocrDigit, conf };
+        if (!ocrDigit) return { digit: geomDigit || "0", geomDigit, conf: 84 };
+        if ((ocrDigit === "0" || ocrDigit === "2") && geomDigit === "9") return { digit: "9", geomDigit, conf: Math.max(conf, 88) };
+        if (ocrDigit === "9" && geomDigit === "0") return { digit: "0", geomDigit, conf: Math.max(conf, 86) };
+        return { digit: ocrDigit, geomDigit, conf };
       }
 
       function disambiguateDigitShapes(digits, glyphs, mask, maskW) {
@@ -1728,19 +1728,19 @@
           }
 
           // 2) ตรวจจับ "ฆ": มีหลังคาเชื่อมด้านบน (x=6..17, y=2..10) + รอยเว้าเอวซ้าย (x=0..4, y=10..17) + ปม/สะพานล่างกลาง (x=7..16, y=17..26)
-          const upperRoofBridge = gridInkDensity(grid, 6, 2, 17, 10);
-          const leftWaistWall = gridInkDensity(grid, 0, 10, 4, 17);
-          const lowerCenterBridge = gridInkDensity(grid, 7, 17, 16, 26);
-          const looksLikeKhoRakhang = upperRoofBridge >= 0.20 && leftWaistWall < 0.34 && lowerCenterBridge >= 0.30 && (g.bw / g.bh) > 0.56;
+          // 2) ตรวจจับ "ฆ": มีรอยหยักกลางตัว (x=7..16, y=3..13 >= 0.16) + ปม/สะพานล่างกลาง (x=6..16, y=16..25 >= 0.24)
+          const centerNotch = gridInkDensity(grid, 7, 3, 16, 13);
+          const lowerCenterBridge = gridInkDensity(grid, 6, 16, 16, 25);
+          const looksLikeKhoRakhang = centerNotch >= 0.16 && lowerCenterBridge >= 0.24 && (g.bw / g.bh) > 0.54;
 
-          // 3) ตรวจจับ "ษ": ทรงตัวยูเปิดโล่งสนิทตรงกลางบน (x=7..16, y=0..9 < 0.12) + ขาซ้ายตรง (x=1..6, y=4..26 > 0.46) + หางเฉียงด้านในขวา
-          const topUChannelOpen = gridInkDensity(grid, 7, 0, 16, 9);
+          // 3) ตรวจจับ "ษ": ทรงตัวยูเปิดโล่งสนิทตรงกลางบน (x=7..16, y=2..11 < 0.09) + ขาซ้ายตรง (x=1..6, y=4..26 > 0.44) + หางเฉียงล่างขวา (x=9..17, y=13..24 >= 0.11)
+          const topUChannelOpen = gridInkDensity(grid, 7, 2, 16, 11);
           const straightLeftWall = gridInkDensity(grid, 1, 4, 6, 26);
-          const innerRightSlash = gridInkDensity(grid, 11, 11, 19, 20);
-          const looksLikeSoRuesi = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash >= 0.22;
+          const innerRightSlash = gridInkDensity(grid, 9, 13, 17, 24);
+          const looksLikeSoRuesi = topUChannelOpen < 0.09 && straightLeftWall > 0.44 && innerRightSlash >= 0.11;
 
-          // 4) ตรวจจับ "บ": ทรงตัวยูเปิดโล่งสนิทตรงกลางบน + ด้านในขวาโล่งสนิท
-          const looksLikeBoBaimai = topUChannelOpen < 0.12 && straightLeftWall > 0.46 && innerRightSlash < 0.20;
+          // 4) ตรวจจับ "บ": ทรงตัวยูเปิดโล่งสนิทตรงกลางบน + ด้านในล่างขวาโล่งสนิท (< 0.08)
+          const looksLikeBoBaimai = topUChannelOpen < 0.09 && straightLeftWall > 0.44 && innerRightSlash < 0.08;
 
           if (looksLikeKhoRakhang && (ch === "ษ" || ch === "ม" || ch === "ฆ" || ch === "ฒ")) {
             chars[i] = "ฆ";
@@ -1749,7 +1749,7 @@
           } else if (looksLikeBoBaimai && (ch === "ษ" || ch === "ฝ" || ch === "ป" || ch === "บ")) {
             chars[i] = "บ";
           } else if (!isTallAscender && (ch === "ฝ" || ch === "ฟ" || ch === "ป" || ch === "ฬ")) {
-            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.22 ? "ษ" : "บ");
+            chars[i] = ch === "ฬ" ? "พ" : (innerRightSlash >= 0.11 ? "ษ" : "บ");
           } else if (ch === "จ" || ch === "ร") {
             const topLeft = gridInkDensity(grid, 0, 0, 7, 7);
             if (topLeft > 0.38) chars[i] = "ธ";
@@ -1831,14 +1831,16 @@
             }
           }
 
-          // 3) กรณีหลักแรกแคบ (< 0.56) เช่น เลข 2-9 นำหน้า -> อ่านเทียบระหว่างตัวเลขเดี่ยวกับพยัญชนะไทย
-          if (aspect0 < 0.56) {
+          // 3) กรณีหลักแรกเป็นตัวเลข 2-9 นำหน้า (ครอบคลุมเลขกว้างเช่น 5, 8, 9 ที่มี aspect < 0.72)
+          if (aspect0 < 0.72) {
             const [single, thai2Res] = await Promise.all([
               recognizeSingleDigitGlyphFast(g0, cleanMask, probeW),
               readThaiWordGroup(subGlyphs, cleanMask, probeW)
             ]);
             const leadDigit = single.digit && single.digit !== "0" ? single.digit : "";
-            if (leadDigit && thai2Res.text.length === 2 && (aspect0 < 0.50 || single.conf >= 76)) {
+            const geomConfirmed = leadDigit && single.geomDigit === leadDigit && single.conf >= 62;
+            const highOcrConf = leadDigit && single.conf >= 84;
+            if (leadDigit && thai2Res.text.length === 2 && (geomConfirmed || highOcrConf)) {
               return {
                 text: `${leadDigit}${thai2Res.text}`,
                 conf: (single.conf + thai2Res.conf) / 2
