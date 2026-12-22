@@ -7,8 +7,142 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ALPR Cam" />
-  <title>Thai ALPR Vision Production — ระบบบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ (YOLOv8)</title>
+  <title>Thai ALPR Vision — ระบบบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1417'/%3E%3Crect x='12' y='21' width='40' height='22' rx='4' fill='%23f8fafc' stroke='%232dd4bf' stroke-width='3'/%3E%3Cline x1='8' y1='32' x2='56' y2='32' stroke='%2314b8a6' stroke-width='3'/%3E%3C/svg%3E" />
+
+  <script>
+    // ดักจับเหตุการณ์ติดตั้งแอป (beforeinstallprompt) และสร้างไอคอน + Manifest ทันทีตั้งแต่โหลดหน้า
+    window.__deferredInstallPrompt = null;
+    window.addEventListener("beforeinstallprompt", function (e) {
+      e.preventDefault();
+      window.__deferredInstallPrompt = e;
+      window.dispatchEvent(new Event("alpr-pwa-ready"));
+    });
+
+    (function initEarlyPwaManifest() {
+      try {
+        function roundRectPath(ctx, x, y, w, h, r) {
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.lineTo(x + w - r, y);
+          ctx.arcTo(x + w, y, x + w, y + r, r);
+          ctx.lineTo(x + w, y + h - r);
+          ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+          ctx.lineTo(x + r, y + h);
+          ctx.arcTo(x, y + h, x, y + h - r, r);
+          ctx.lineTo(x, y + r);
+          ctx.arcTo(x, y, x + r, y, r);
+          ctx.closePath();
+        }
+
+        function drawAppIconPng(size) {
+          const c = document.createElement("canvas");
+          c.width = size;
+          c.height = size;
+          const ctx = c.getContext("2d");
+          const s = size / 512;
+          ctx.scale(s, s);
+
+          const bg = ctx.createLinearGradient(0, 0, 512, 512);
+          bg.addColorStop(0, "#1c2730");
+          bg.addColorStop(1, "#0b1014");
+          ctx.fillStyle = bg;
+          roundRectPath(ctx, 0, 0, 512, 512, 112);
+          ctx.fill();
+
+          ctx.strokeStyle = "rgba(45, 212, 191, 0.38)";
+          ctx.lineWidth = 6;
+          roundRectPath(ctx, 20, 20, 472, 472, 96);
+          ctx.stroke();
+
+          ctx.strokeStyle = "#2dd4bf";
+          ctx.lineWidth = 16;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(92, 154); ctx.lineTo(92, 118); ctx.arcTo(92, 92, 118, 92, 26); ctx.lineTo(154, 92);
+          ctx.moveTo(358, 92); ctx.lineTo(394, 92); ctx.arcTo(420, 92, 420, 118, 26); ctx.lineTo(420, 154);
+          ctx.moveTo(420, 358); ctx.lineTo(420, 394); ctx.arcTo(420, 420, 394, 420, 26); ctx.lineTo(358, 420);
+          ctx.moveTo(154, 420); ctx.lineTo(118, 420); ctx.arcTo(92, 420, 92, 394, 26); ctx.lineTo(92, 358);
+          ctx.stroke();
+
+          ctx.fillStyle = "#f8fafc";
+          roundRectPath(ctx, 108, 176, 296, 160, 22);
+          ctx.fill();
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 8;
+          ctx.stroke();
+
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = "800 48px sans-serif";
+          ctx.fillText("กข 8899", 256, 244);
+          ctx.fillStyle = "#475569";
+          ctx.font = "700 24px sans-serif";
+          ctx.fillText("กรุงเทพมหานคร", 256, 296);
+
+          ctx.fillStyle = "#14b8a6";
+          ctx.fillRect(84, 252, 344, 7);
+
+          ctx.fillStyle = "#f43f5e";
+          ctx.beginPath();
+          ctx.arc(404, 112, 18, 0, Math.PI * 2);
+          ctx.fill();
+
+          return c.toDataURL("image/png");
+        }
+
+        const png180 = drawAppIconPng(180);
+        const png192 = drawAppIconPng(192);
+        const png512 = drawAppIconPng(512);
+        window.__alprIcon192 = png192;
+
+        function setHeadLink(rel, href, sizes, type) {
+          let link = document.querySelector('link[rel="' + rel + '"]');
+          if (!link) {
+            link = document.createElement("link");
+            link.rel = rel;
+            document.head.appendChild(link);
+          }
+          link.href = href;
+          if (sizes) link.sizes = sizes;
+          if (type) link.type = type;
+        }
+
+        setHeadLink("icon", png192, "192x192", "image/png");
+        setHeadLink("apple-touch-icon", png180, "180x180");
+
+        const cleanStartUrl = location.origin + location.pathname;
+        const cleanScope = location.origin + location.pathname.replace(/[^/]*$/, "");
+        const manifestObj = {
+          id: cleanStartUrl,
+          name: "Thai ALPR Vision — บันทึกตรวจจับทะเบียนรถอัตโนมัติ",
+          short_name: "ALPR Cam",
+          start_url: cleanStartUrl,
+          scope: cleanScope,
+          display: "standalone",
+          orientation: "portrait",
+          background_color: "#0f1417",
+          theme_color: "#0f1417",
+          icons: [
+            { src: png192, sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: png192, sizes: "192x192", type: "image/png", purpose: "maskable" },
+            { src: png512, sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: png512, sizes: "512x512", type: "image/png", purpose: "maskable" }
+          ]
+        };
+
+        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
+        const manifestUrl = URL.createObjectURL(manifestBlob);
+        setHeadLink("manifest", manifestUrl);
+
+        if ("serviceWorker" in navigator && location.protocol === "https:") {
+          navigator.serviceWorker.register("./sw.js").catch(function () {});
+        }
+      } catch (_) {}
+    })();
+  </script>
+
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js" defer></script>
   <style>
@@ -49,7 +183,7 @@
       --status-warn: var(--p-amber-400);
       --status-err: var(--p-rose-400);
 
-      --header-h: 62px;
+      --header-h: 60px;
       --radius-sm: 10px;
       --radius-md: 14px;
       --radius-lg: 20px;
@@ -107,18 +241,13 @@
 
     .brand-cluster { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
     .brand-logo {
-      width: 38px; height: 38px; border-radius: 11px;
+      width: 36px; height: 36px; border-radius: 10px;
       background: linear-gradient(145deg, var(--p-slate-850), var(--p-slate-950));
       border: 1px solid var(--border-strong);
       display: grid; place-items: center; flex-shrink: 0;
     }
     .brand-text { min-width: 0; overflow: hidden; }
-    .brand-title { font-size: 1rem; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .vision-tag {
-      font-size: 0.66rem; font-weight: 700; padding: 1px 6px; border-radius: 6px;
-      background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border-strong);
-      flex-shrink: 0;
-    }
+    .brand-title { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .brand-sub { display: block; font-size: 0.76rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .nav-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
@@ -127,12 +256,9 @@
     }
     @media (max-width: 420px) {
       .top-nav { padding-left: 10px; padding-right: 10px; gap: 6px; }
-      .brand-logo { width: 34px; height: 34px; }
+      .brand-logo { width: 32px; height: 32px; }
       .brand-title { font-size: 0.94rem; }
-      .icon-nav-btn { height: 40px; min-width: 40px; padding: 0 10px; font-size: 0.8rem; }
-    }
-    @media (max-width: 350px) {
-      .vision-tag { display: none; }
+      .icon-nav-btn { height: 38px; min-width: 38px; padding: 0 9px; font-size: 0.8rem; }
     }
 
     .icon-nav-btn {
@@ -369,6 +495,7 @@
     .modal-overlay { position: fixed; inset: 0; z-index: 70; background: rgba(4, 9, 13, 0.78); display: flex; align-items: center; justify-content: center; padding: 12px; }
     .modal-overlay[hidden] { display: none; }
     .modal-box { width: 100%; max-width: 420px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: 18px 16px; box-shadow: var(--shadow-float); }
+    .pwa-status-box { padding: 8px 11px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid var(--border-strong); color: var(--accent); font-size: 0.82rem; font-weight: 600; margin-bottom: 12px; }
     .oled-screen { position: fixed; inset: 0; z-index: 90; background: #000; color: #94a3b8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; }
     .oled-screen[hidden] { display: none; }
     .oled-time { font-size: 3rem; font-weight: 800; color: #e2e8f0; }
@@ -390,14 +517,14 @@
   <header class="top-nav">
     <div class="brand-cluster">
       <div class="brand-logo" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
           <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
           <rect x="6.5" y="8.5" width="11" height="7" rx="1.5" fill="#f8fafc" stroke="#2dd4bf" stroke-width="1.2"/>
         </svg>
       </div>
       <div class="brand-text">
-        <h1 class="brand-title">Thai ALPR <span class="vision-tag">YOLOv8</span></h1>
-        <span class="brand-sub">ระบบตรวจจับป้ายทะเบียนอัตโนมัติ (YOLOv8 + OCR)</span>
+        <h1 class="brand-title">Thai ALPR</h1>
+        <span class="brand-sub">ระบบตรวจจับป้ายทะเบียนอัตโนมัติ</span>
       </div>
     </div>
 
@@ -435,7 +562,7 @@
             <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
             <div class="level-guide-wrap"><div class="level-ref-ticks"></div><div id="level-horizon-line" class="level-horizon-line"></div></div>
           </div>
-          <span id="roi-caption" class="roi-caption">YOLOv8 AI • ตรวจจับกรอบป้ายทะเบียนอัตโนมัติ</span>
+          <span id="roi-caption" class="roi-caption">AI • ตรวจจับกรอบป้ายทะเบียนอัตโนมัติ</span>
         </div>
 
         <div class="motion-meter-bar"><div id="motion-meter-fill" class="motion-meter-fill"></div></div>
@@ -454,7 +581,7 @@
         <div id="viewport-cover" class="viewport-cover">
           <h3 id="cover-title" style="font-size:1.05rem;">พร้อมเริ่มตรวจจับป้ายทะเบียน</h3>
           <p id="cover-desc" style="margin:0; font-size:0.86rem; color:var(--text-muted); max-width:340px;">
-            เปิดกล้องหรืออัปโหลดรูปเพื่อสแกนป้ายทะเบียนไทยด้วย YOLOv8 AI (รองรับป้ายประมูล ป้ายเหลือง และมอเตอร์ไซค์ 3 บรรทัด)
+            เปิดกล้องหรืออัปโหลดรูปเพื่อสแกนป้ายทะเบียนไทย (รองรับป้ายประมูล ป้ายเหลือง และมอเตอร์ไซค์ 3 บรรทัด)
           </p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
             <button type="button" id="btn-cover-start" class="btn btn-primary btn-sm">เปิดกล้องสแกน</button>
@@ -466,7 +593,7 @@
 
       <div id="ocr-banner" class="ocr-banner">
         <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--text-secondary);">
-          <span id="ocr-progress-label">กำลังโหลดโมเดล YOLOv8 และตัวอ่านอักษร (ตัวเลข + พยัญชนะไทย)...</span>
+          <span id="ocr-progress-label">กำลังโหลดโมเดลตรวจจับและตัวอ่านอักษร (ตัวเลข + พยัญชนะไทย)...</span>
           <span id="ocr-progress-pct" class="tabular">18%</span>
         </div>
         <div class="bar-track"><div id="ocr-progress-bar" class="bar-fill"></div></div>
@@ -593,15 +720,19 @@
   <div id="modal-pwa" class="modal-overlay" hidden>
     <div class="modal-box">
       <div class="section-head"><h3>ติดตั้งแอปบนหน้าจอหลัก</h3><button type="button" id="btn-pwa-close" class="btn btn-sm">ปิด</button></div>
+      <div id="pwa-status-note" class="pwa-status-box">พร้อมติดตั้งลงหน้าจอหลักเพื่อใช้งานแบบเต็มจอ</div>
       <div style="display:flex; align-items:flex-start; gap:12px; margin-bottom:14px;">
         <img id="pwa-icon-preview" width="56" height="56" alt="ไอคอนแอป ALPR" style="border-radius:12px; flex-shrink:0;" />
         <div style="font-size:0.84rem; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
-          <span>• <strong>iPhone / iPad (Safari):</strong> กดปุ่มแชร์ <strong>[↑]</strong> แล้วเลือก <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></span>
-          <span>• <strong>Android (Chrome):</strong> กดเมนู <strong>⋮</strong> แล้วเลือก <strong>"ติดตั้งแอป"</strong></span>
+          <span>• <strong>Android (Chrome):</strong> กดปุ่ม <strong>"ติดตั้งแอป"</strong> ด้านล่าง หรือกดเมนู <strong>⋮</strong> &gt; <strong>"ติดตั้งแอป"</strong></span>
+          <span>• <strong>iPhone / iPad (Safari):</strong> กดปุ่ม <strong>"ติดตั้งแอป"</strong> ด้านล่าง หรือปุ่มแชร์ <strong>[↑]</strong> &gt; <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></span>
           <span>• <strong>หากเปิดจาก LINE:</strong> กดเมนูมุมขวาบนเลือก <strong>"เปิดในเบราว์เซอร์เริ่มต้น"</strong> ก่อนติดตั้ง</span>
         </div>
       </div>
-      <button type="button" id="btn-pwa-ok" class="btn btn-primary" style="width:100%;">เข้าใจแล้ว</button>
+      <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:10px;">
+        <button type="button" id="btn-pwa-cancel" class="btn">ปิด</button>
+        <button type="button" id="btn-pwa-install-now" class="btn btn-primary">ติดตั้งแอป</button>
+      </div>
     </div>
   </div>
 
@@ -623,7 +754,7 @@
 
   <script>
     // =========================================================================
-    // ตั้งค่า Google Apps Script Web App URL และโมเดล YOLOv8 ที่จุดเดียวบน GitHub
+    // ตั้งค่า Google Apps Script Web App URL และโมเดลตรวจจับที่จุดเดียวบน GitHub
     // =========================================================================
     const DEFAULT_GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxKyYjjTu0K9kP-tIKwoYovNB5RSRy30dknG3YbpwkUBM3cb3astfTX8cf7qDwcFT-_/exec";
     const YOLO_MODEL_URL = "https://raw.githubusercontent.com/nok21apr/thai-alpr-cam/main/best.onnx";
@@ -717,7 +848,7 @@
         logs: [],
         activeFilter: "all",
         editingId: null,
-        deferredInstallPrompt: null,
+        deferredInstallPrompt: window.__deferredInstallPrompt || null,
         simIdx: 0,
         toastTimeout: null
       };
@@ -782,98 +913,85 @@
         modalAdmin: document.getElementById("modal-admin"), formAdminAuth: document.getElementById("form-admin-auth"),
         inputAdminPassword: document.getElementById("input-admin-password"), adminAuthHint: document.getElementById("admin-auth-hint"),
         btnAdminClose: document.getElementById("btn-admin-close"), btnAdminCancel: document.getElementById("btn-admin-cancel"), btnAdminSubmit: document.getElementById("btn-admin-submit"),
-        modalPwa: document.getElementById("modal-pwa"), btnPwaClose: document.getElementById("btn-pwa-close"), btnPwaOk: document.getElementById("btn-pwa-ok"),
-        pwaIconPreview: document.getElementById("pwa-icon-preview"),
+        modalPwa: document.getElementById("modal-pwa"), pwaStatusNote: document.getElementById("pwa-status-note"),
+        btnPwaClose: document.getElementById("btn-pwa-close"), btnPwaCancel: document.getElementById("btn-pwa-cancel"),
+        btnPwaInstallNow: document.getElementById("btn-pwa-install-now"), pwaIconPreview: document.getElementById("pwa-icon-preview"),
         toastStack: document.getElementById("toast-stack")
       };
 
       // =======================================================================
-      // 1. สร้างไอคอน PWA และ Dynamic Manifest อัตโนมัติ (180 / 192 / 512 px)
+      // 1. ตั้งค่าหน้าต่างติดตั้งแอป PWA และจัดการปุ่มติดตั้ง
       // =======================================================================
-      function setupPwaManifestAndIcons() {
-        const svgMarkup = `
-          <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-            <defs>
-              <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#1c2730"/>
-                <stop offset="100%" stop-color="#0b1014"/>
-              </linearGradient>
-              <linearGradient id="laser" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0"/>
-                <stop offset="50%" stop-color="#2dd4bf" stop-opacity="1"/>
-                <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/>
-              </linearGradient>
-            </defs>
-            <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-            <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#2dd4bf" stroke-opacity="0.32" stroke-width="6"/>
-            <path d="M92 154V118a26 26 0 0 1 26-26h36M358 92h36a26 26 0 0 1 26 26v36M420 358v36a26 26 0 0 1-26 26h-36M154 420h-36a26 26 0 0 1-26-26v-36" fill="none" stroke="#2dd4bf" stroke-width="16" stroke-linecap="round"/>
-            <rect x="108" y="176" width="296" height="160" rx="22" fill="#f8fafc" stroke="#334155" stroke-width="8"/>
-            <rect x="120" y="188" width="272" height="136" rx="14" fill="none" stroke="#94a3b8" stroke-width="3"/>
-            <text x="256" y="246" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="48" fill="#0f172a">กข 8899</text>
-            <text x="256" y="296" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="#475569">กรุงเทพมหานคร</text>
-            <rect x="76" y="252" width="360" height="8" rx="4" fill="url(#laser)"/>
-            <circle cx="404" cy="112" r="18" fill="#f43f5e"/>
-            <circle cx="404" cy="112" r="26" fill="none" stroke="#f43f5e" stroke-opacity="0.45" stroke-width="4"/>
-          </svg>
-        `.trim();
+      function updatePwaModalState() {
+        if (el.pwaIconPreview && window.__alprIcon192) {
+          el.pwaIconPreview.src = window.__alprIcon192;
+        }
+        const promptObj = state.deferredInstallPrompt || window.__deferredInstallPrompt;
+        const ua = navigator.userAgent || "";
+        const isLineOrInApp = /Line\/|FBAN|FBAV|Instagram/i.test(ua);
+        const isIos = /iPhone|iPad|iPod/i.test(ua);
 
-        const svgBlob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
-        const svgUrl = URL.createObjectURL(svgBlob);
-        const img = new Image();
+        if (!el.pwaStatusNote) return;
+        if (promptObj) {
+          el.pwaStatusNote.textContent = "✅ เบราว์เซอร์พร้อมติดตั้งแล้ว กดปุ่ม \"ติดตั้งแอป\" ด้านล่างได้เลย";
+        } else if (isLineOrInApp) {
+          el.pwaStatusNote.textContent = "⚠️ เปิดผ่านแอปแชทอยู่ กด \"ติดตั้งแอป\" เพื่อคัดลอกลิงก์ไปเปิดใน Chrome/Safari";
+        } else if (isIos) {
+          el.pwaStatusNote.textContent = "ℹ️ กดปุ่ม \"ติดตั้งแอป\" ด้านล่าง แล้วเลือก \"เพิ่มไปยังหน้าจอโฮม\"";
+        } else {
+          el.pwaStatusNote.textContent = "ℹ️ กดปุ่ม \"ติดตั้งแอป\" ด้านล่าง หรือเปิดเมนู ⋮ ของเบราว์เซอร์ > \"ติดตั้งแอป\"";
+        }
+      }
 
-        img.onload = () => {
-          const renderPng = (size) => {
-            const c = document.createElement("canvas");
-            c.width = size;
-            c.height = size;
-            c.getContext("2d").drawImage(img, 0, 0, size, size);
-            return c.toDataURL("image/png");
-          };
-
-          const png180 = renderPng(180);
-          const png192 = renderPng(192);
-          const png512 = renderPng(512);
-          URL.revokeObjectURL(svgUrl);
-
-          const setLink = (rel, href, sizes = "", type = "") => {
-            let link = document.querySelector(`link[rel="${rel}"]`);
-            if (!link) {
-              link = document.createElement("link");
-              link.rel = rel;
-              document.head.appendChild(link);
+      async function triggerPwaInstallFlow() {
+        const promptObj = state.deferredInstallPrompt || window.__deferredInstallPrompt;
+        if (promptObj) {
+          try {
+            await promptObj.prompt();
+            const choice = await promptObj.userChoice;
+            if (choice && choice.outcome === "accepted") {
+              state.deferredInstallPrompt = null;
+              window.__deferredInstallPrompt = null;
+              el.modalPwa.hidden = true;
             }
-            link.href = href;
-            if (sizes) link.sizes = sizes;
-            if (type) link.type = type;
-          };
+          } catch (_) {
+            updatePwaModalState();
+            el.modalPwa.hidden = false;
+          }
+          return;
+        }
 
-          setLink("icon", png192, "192x192", "image/png");
-          setLink("apple-touch-icon", png180, "180x180");
+        const ua = navigator.userAgent || "";
+        const isLineOrInApp = /Line\/|FBAN|FBAV|Instagram/i.test(ua);
+        const cleanUrl = `${location.origin}${location.pathname}`;
 
-          if (el.pwaIconPreview) el.pwaIconPreview.src = png192;
+        if (isLineOrInApp) {
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(cleanUrl);
+              showToast("คัดลอกลิงก์แล้ว กรุณาวางเปิดใน Chrome หรือ Safari เพื่อติดตั้ง");
+            }
+          } catch (_) {}
+          updatePwaModalState();
+          el.modalPwa.hidden = false;
+          return;
+        }
 
-          const cleanStartUrl = `${location.origin}${location.pathname}`;
-          const manifestObj = {
-            id: cleanStartUrl,
-            name: "Thai ALPR Vision — บันทึกตรวจจับทะเบียนรถอัตโนมัติ",
-            short_name: "ALPR Cam",
-            start_url: cleanStartUrl,
-            scope: "./",
-            display: "standalone",
-            orientation: "portrait",
-            background_color: "#0f1417",
-            theme_color: "#0f1417",
-            icons: [
-              { src: png192, sizes: "192x192", type: "image/png", purpose: "any maskable" },
-              { src: png512, sizes: "512x512", type: "image/png", purpose: "any maskable" }
-            ]
-          };
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: "Thai ALPR Vision",
+              text: "ติดตั้งแอปบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ",
+              url: cleanUrl
+            });
+            el.modalPwa.hidden = true;
+            return;
+          } catch (_) {}
+        }
 
-          const manifestDataUrl = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifestObj));
-          setLink("manifest", manifestDataUrl);
-        };
-
-        img.src = svgUrl;
+        updatePwaModalState();
+        el.modalPwa.hidden = false;
+        showToast("กดเมนู ⋮ มุมขวาบนของเบราว์เซอร์ แล้วเลือก \"ติดตั้งแอป\" หรือ \"เพิ่มลงในหน้าจอหลัก\"");
       }
 
       // =======================================================================
@@ -1334,7 +1452,6 @@
         let widthPct = det.wNorm * 100;
         let heightPct = det.hNorm * 100;
 
-        // คำนวณชดเชยสัดส่วน object-fit: cover ของวิดีโอให้กรอบ YOLO ตรงตำแหน่งป้ายจริงบนทุกจอ
         const boxW = el.viewportBox.clientWidth;
         const boxH = el.viewportBox.clientHeight;
         if (boxW > 0 && boxH > 0 && srcW > 0 && srcH > 0) {
@@ -1530,7 +1647,6 @@
         return { mask, isLemonYellowPlate: lemonYellowCount > total * 0.16 };
       }
 
-      // ตัดแถบกรอบป้ายด้านบนสุด/ล่างสุด/ซ้าย/ขวาที่ติดกับตัวเลขออก
       function cleanFrameBordersFromMask(mask, w, h) {
         const out = new Uint8Array(mask);
         const topBand = Math.max(6, Math.floor(h * 0.14));
@@ -1693,7 +1809,6 @@
         const minCy = Math.min(...majorBlobs.map((b) => b.cy));
         const maxCy = Math.max(...majorBlobs.map((b) => b.cy));
 
-        // ตรวจจับป้าย 2 แถวหลัก (เช่น มอเตอร์ไซค์ 3 บรรทัดที่มีแถวชื่อจังหวัดคั่นตรงกลาง)
         if (maxCy - minCy > refH * 0.78) {
           const byY = [...majorBlobs].sort((a, b) => a.cy - b.cy);
           const bands = [[byY[0]]];
@@ -2961,12 +3076,19 @@
       }
 
       function bindEvents() {
+        updatePwaModalState();
         const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
         if (isStandalone && el.btnInstallPwa) {
           el.btnInstallPwa.hidden = true;
         }
+        window.addEventListener("alpr-pwa-ready", () => {
+          state.deferredInstallPrompt = window.__deferredInstallPrompt;
+          updatePwaModalState();
+        });
         window.addEventListener("appinstalled", () => {
           state.deferredInstallPrompt = null;
+          window.__deferredInstallPrompt = null;
+          el.modalPwa.hidden = true;
           if (el.btnInstallPwa) el.btnInstallPwa.hidden = true;
           showToast("ติดตั้งแอป Thai ALPR Vision ลงเครื่องเรียบร้อยแล้ว");
         });
@@ -3211,20 +3333,10 @@
         el.btnAdminClose?.addEventListener("click", () => (el.modalAdmin.hidden = true));
         el.btnAdminCancel?.addEventListener("click", () => (el.modalAdmin.hidden = true));
 
-        window.addEventListener("beforeinstallprompt", (e) => {
-          e.preventDefault();
-          state.deferredInstallPrompt = e;
-        });
-        el.btnInstallPwa?.addEventListener("click", async () => {
-          if (state.deferredInstallPrompt) {
-            state.deferredInstallPrompt.prompt();
-            state.deferredInstallPrompt = null;
-          } else {
-            el.modalPwa.hidden = false;
-          }
-        });
+        el.btnInstallPwa?.addEventListener("click", triggerPwaInstallFlow);
+        el.btnPwaInstallNow?.addEventListener("click", triggerPwaInstallFlow);
         el.btnPwaClose?.addEventListener("click", () => (el.modalPwa.hidden = true));
-        el.btnPwaOk?.addEventListener("click", () => (el.modalPwa.hidden = true));
+        el.btnPwaCancel?.addEventListener("click", () => (el.modalPwa.hidden = true));
 
         el.searchInput?.addEventListener("input", renderAll);
         el.filterChips.forEach((c) => c.addEventListener("click", () => {
@@ -3247,7 +3359,6 @@
       }
 
       function bootstrapApp() {
-        setupPwaManifestAndIcons();
         setupTiltSensor();
         loadState();
         bindEvents();
