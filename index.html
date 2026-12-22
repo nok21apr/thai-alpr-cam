@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ALPR Cam" />
   <title>Thai ALPR Vision Production — ระบบบันทึกตรวจจับป้ายทะเบียนรถอัตโนมัติ (YOLOv8)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1417'/%3E%3Crect x='12' y='21' width='40' height='22' rx='4' fill='%23f8fafc' stroke='%232dd4bf' stroke-width='3'/%3E%3Cline x1='8' y1='32' x2='56' y2='32' stroke='%2314b8a6' stroke-width='3'/%3E%3C/svg%3E" />
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js" defer></script>
   <style>
@@ -77,7 +78,7 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    h1, h2, h3, h4 { margin: 0; line-height: 1.32; font-weight: 700; letter-spacing: -0.01em; }
+    h1, h2, h3, h4 { margin: 0; line-height: 1.32; font-weight: 700; }
     .tabular { font-variant-numeric: tabular-nums; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     button, input, select { font-family: inherit; font-size: 0.95rem; touch-action: manipulation; }
@@ -116,38 +117,32 @@
     .vision-tag {
       font-size: 0.66rem; font-weight: 700; padding: 1px 6px; border-radius: 6px;
       background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border-strong);
+      flex-shrink: 0;
     }
     .brand-sub { display: block; font-size: 0.76rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .nav-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .status-strip { display: flex; align-items: center; gap: 5px; }
 
     @media (max-width: 720px) {
-      .status-strip .pill-label, .brand-sub { display: none; }
-      .pill { height: 30px; padding: 0 8px; }
+      .brand-sub { display: none; }
     }
-    @media (max-width: 460px) {
-      .top-nav { padding-left: 10px; padding-right: 10px; gap: 5px; }
+    @media (max-width: 420px) {
+      .top-nav { padding-left: 10px; padding-right: 10px; gap: 6px; }
       .brand-logo { width: 34px; height: 34px; }
-      .brand-title { font-size: 0.92rem; }
-      .vision-tag, .install-btn span { display: none; }
-      .icon-nav-btn { height: 38px; min-width: 38px; padding: 0 9px; font-size: 0.8rem; }
+      .brand-title { font-size: 0.94rem; }
+      .icon-nav-btn { height: 40px; min-width: 40px; padding: 0 10px; font-size: 0.8rem; }
     }
-
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px;
-      border-radius: 999px; font-size: 0.78rem; font-weight: 600;
-      background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-secondary); white-space: nowrap;
+    @media (max-width: 350px) {
+      .vision-tag { display: none; }
     }
-    .pill-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--p-slate-500); flex-shrink: 0; }
-    .pill.is-ok .pill-dot { background: var(--status-ok); box-shadow: 0 0 8px var(--status-ok); }
-    .pill.is-warn .pill-dot { background: var(--status-warn); }
 
     .icon-nav-btn {
       height: 42px; min-width: 42px; padding: 0 12px; border-radius: 12px;
       background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);
       font-weight: 600; font-size: 0.84rem; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap;
     }
+    .icon-nav-btn[hidden] { display: none; }
     .icon-nav-btn.install-btn { background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent); }
     .icon-nav-btn.admin-unlocked { background: rgba(52, 211, 153, 0.14); border-color: rgba(52, 211, 153, 0.42); color: var(--status-ok); }
 
@@ -341,7 +336,7 @@
 
     .controls-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 8px 12px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px;
       border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px solid var(--border-subtle);
       color: var(--text-primary); font-weight: 600; font-size: 0.86rem; cursor: pointer;
     }
@@ -380,6 +375,15 @@
     .toast-stack { position: fixed; left: 12px; right: 12px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 80; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
     .toast-item { pointer-events: auto; padding: 10px 14px; border-radius: var(--radius-md); background: rgba(28, 37, 44, 0.96); border: 1px solid var(--border-strong); color: var(--text-primary); font-size: 0.86rem; box-shadow: var(--shadow-float); }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -398,10 +402,6 @@
     </div>
 
     <div class="nav-actions">
-      <div class="status-strip">
-        <div id="pill-wakelock" class="pill"><span class="pill-dot"></span><span class="pill-label" id="lbl-wakelock">จอเปิดตลอดเวลา</span></div>
-        <div id="pill-sheets" class="pill is-warn"><span class="pill-dot"></span><span class="pill-label" id="lbl-sheets">ยังไม่เชื่อม Sheets</span></div>
-      </div>
       <button type="button" id="btn-install-pwa" class="icon-nav-btn install-btn"><span>ติดตั้งแอป</span></button>
       <button type="button" id="btn-admin-badge" class="icon-nav-btn"><span id="lbl-admin-badge">Admin</span></button>
       <button type="button" id="btn-open-settings" class="icon-nav-btn gear-btn" aria-label="ตั้งค่าระบบ" aria-expanded="false">⚙</button>
@@ -593,9 +593,13 @@
   <div id="modal-pwa" class="modal-overlay" hidden>
     <div class="modal-box">
       <div class="section-head"><h3>ติดตั้งแอปบนหน้าจอหลัก</h3><button type="button" id="btn-pwa-close" class="btn btn-sm">ปิด</button></div>
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
-        <img id="pwa-icon-preview" width="56" height="56" alt="ไอคอนแอป ALPR" style="border-radius:12px;" />
-        <p style="margin:0; font-size:0.86rem; color:var(--text-secondary);">กดปุ่มแชร์ (Safari) หรือเมนูจุด 3 จุด (Chrome) แล้วเลือก <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></p>
+      <div style="display:flex; align-items:flex-start; gap:12px; margin-bottom:14px;">
+        <img id="pwa-icon-preview" width="56" height="56" alt="ไอคอนแอป ALPR" style="border-radius:12px; flex-shrink:0;" />
+        <div style="font-size:0.84rem; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
+          <span>• <strong>iPhone / iPad (Safari):</strong> กดปุ่มแชร์ <strong>[↑]</strong> แล้วเลือก <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></span>
+          <span>• <strong>Android (Chrome):</strong> กดเมนู <strong>⋮</strong> แล้วเลือก <strong>"ติดตั้งแอป"</strong></span>
+          <span>• <strong>หากเปิดจาก LINE:</strong> กดเมนูมุมขวาบนเลือก <strong>"เปิดในเบราว์เซอร์เริ่มต้น"</strong> ก่อนติดตั้ง</span>
+        </div>
       </div>
       <button type="button" id="btn-pwa-ok" class="btn btn-primary" style="width:100%;">เข้าใจแล้ว</button>
     </div>
@@ -727,8 +731,6 @@
       ];
 
       const el = {
-        pillWakeLock: document.getElementById("pill-wakelock"), lblWakeLock: document.getElementById("lbl-wakelock"),
-        pillSheets: document.getElementById("pill-sheets"), lblSheets: document.getElementById("lbl-sheets"),
         btnInstallPwa: document.getElementById("btn-install-pwa"), btnAdminBadge: document.getElementById("btn-admin-badge"),
         lblAdminBadge: document.getElementById("lbl-admin-badge"), btnOpenSettings: document.getElementById("btn-open-settings"),
         settingsDrawer: document.getElementById("settings-drawer"), btnCloseSettings: document.getElementById("btn-close-settings"),
@@ -850,11 +852,15 @@
 
           if (el.pwaIconPreview) el.pwaIconPreview.src = png192;
 
+          const cleanStartUrl = `${location.origin}${location.pathname}`;
           const manifestObj = {
+            id: cleanStartUrl,
             name: "Thai ALPR Vision — บันทึกตรวจจับทะเบียนรถอัตโนมัติ",
             short_name: "ALPR Cam",
-            start_url: location.href,
+            start_url: cleanStartUrl,
+            scope: "./",
             display: "standalone",
+            orientation: "portrait",
             background_color: "#0f1417",
             theme_color: "#0f1417",
             icons: [
@@ -863,8 +869,8 @@
             ]
           };
 
-          const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
-          setLink("manifest", URL.createObjectURL(manifestBlob));
+          const manifestDataUrl = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifestObj));
+          setLink("manifest", manifestDataUrl);
         };
 
         img.src = svgUrl;
@@ -2105,7 +2111,6 @@
         const hasYoloBox = activeDet && activeDet.detector === "yolo";
 
         if (hasYoloBox) {
-          // ครอปตามกรอบป้ายทะเบียนจาก YOLOv8 พร้อมเผื่อขอบให้ตัวแยกอักขระขาว-ดำทำงานแม่นยำ
           const bx = activeDet.xNorm * sw;
           const by = activeDet.yNorm * sh;
           const bw = activeDet.wNorm * sw;
@@ -2140,7 +2145,6 @@
         wctx.drawImage(sourceEl, sx, sy, sWidth, sHeight, -probeW / 2, -probeH / 2, probeW, probeH);
         wctx.restore();
 
-        // หากยังไม่มีกรอบจาก YOLO ให้ใช้ตัวหากรอบแบบ Gradient เดิม
         let isLemonYellow = false;
         if (!hasYoloBox) {
           const box = locatePlateRegionByGradient(wctx, probeW, probeH);
@@ -2429,7 +2433,7 @@
       }
 
       async function retryPendingSheetRecords() {
-        if (!state.webhookUrl || state.isSyncingSheet) return;
+        if (!state.webhookUrl || state.isSyncingSheet || document.hidden) return;
         const pendingItems = state.logs.filter((r) => r.syncStatus === "pending" || r.syncStatus === "error");
         for (const item of pendingItems.slice(0, 5)) {
           await syncRecordToSheet(item);
@@ -2438,6 +2442,7 @@
 
       async function pullLiveRecordsFromSheet(silent = true) {
         if (!state.webhookUrl || state.isSyncingSheet) return;
+        if (silent && document.hidden) return;
         state.isSyncingSheet = true;
         try {
           const res = await fetch(`${state.webhookUrl}?t=${Date.now()}`);
@@ -2596,8 +2601,6 @@
 
       function syncSettingsUI() {
         const hasUrl = Boolean(state.webhookUrl);
-        el.pillSheets.className = `pill ${hasUrl ? "is-ok" : "is-warn"}`;
-        el.lblSheets.textContent = hasUrl ? "Sheets LIVE" : "ยังไม่เชื่อม Sheets";
         el.cfgSheetBadge.className = `tag-badge ${hasUrl ? "tag-synced" : "tag-local"}`;
         el.cfgSheetBadge.textContent = hasUrl ? "เชื่อมต่อแล้ว" : "รอใส่ URL";
         el.cfgSheetHint.textContent = hasUrl
@@ -2808,8 +2811,6 @@
         if (!("wakeLock" in navigator)) return;
         try {
           state.wakeLock = await navigator.wakeLock.request("screen");
-          el.pillWakeLock.classList.add("is-ok");
-          el.lblWakeLock.textContent = "จอเปิดตลอดเวลา: ทำงาน";
         } catch (_) {}
       }
 
@@ -2945,10 +2946,49 @@
         el.btnSnapNow.disabled = false;
       }
 
+      function closeAllOverlays() {
+        el.settingsDrawer.classList.remove("is-open");
+        el.settingsDrawer.setAttribute("aria-hidden", "true");
+        el.btnOpenSettings?.setAttribute("aria-expanded", "false");
+        el.modalEdit.hidden = true;
+        el.modalClear.hidden = true;
+        el.modalAdmin.hidden = true;
+        el.modalPwa.hidden = true;
+        if (!el.oledScreen.hidden) {
+          el.oledScreen.hidden = true;
+          if (state.oledTimer) { clearInterval(state.oledTimer); state.oledTimer = null; }
+        }
+      }
+
       function bindEvents() {
-        el.btnOpenSettings?.addEventListener("click", () => el.settingsDrawer.classList.add("is-open"));
-        el.btnCloseSettings?.addEventListener("click", () => el.settingsDrawer.classList.remove("is-open"));
-        el.settingsDrawer?.addEventListener("click", (e) => { if (e.target === el.settingsDrawer) el.settingsDrawer.classList.remove("is-open"); });
+        const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+        if (isStandalone && el.btnInstallPwa) {
+          el.btnInstallPwa.hidden = true;
+        }
+        window.addEventListener("appinstalled", () => {
+          state.deferredInstallPrompt = null;
+          if (el.btnInstallPwa) el.btnInstallPwa.hidden = true;
+          showToast("ติดตั้งแอป Thai ALPR Vision ลงเครื่องเรียบร้อยแล้ว");
+        });
+
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            if (state.isScanning) enableWakeLock();
+            if (state.webhookUrl) pullLiveRecordsFromSheet(true);
+          }
+        });
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") closeAllOverlays();
+        });
+
+        el.btnOpenSettings?.addEventListener("click", () => {
+          el.settingsDrawer.classList.add("is-open");
+          el.settingsDrawer.setAttribute("aria-hidden", "false");
+          el.btnOpenSettings.setAttribute("aria-expanded", "true");
+        });
+        el.btnCloseSettings?.addEventListener("click", closeAllOverlays);
+        el.settingsDrawer?.addEventListener("click", (e) => { if (e.target === el.settingsDrawer) closeAllOverlays(); });
 
         el.cfgCooldown?.addEventListener("input", () => (el.lblCooldownVal.textContent = `${el.cfgCooldown.value} วินาที`));
         el.cfgPlateDist?.addEventListener("input", () => (el.lblPlateDistVal.textContent = `${el.cfgPlateDist.value}%`));
@@ -2982,7 +3022,7 @@
             }));
           } catch (_) {}
           syncSettingsUI();
-          el.settingsDrawer.classList.remove("is-open");
+          closeAllOverlays();
           showToast("บันทึกการตั้งค่าแล้ว");
         });
 
