@@ -1899,6 +1899,19 @@
                 }
               } catch {}
 
+              // onnxruntime-web 1.19.2 ไม่มี inputMetadata จึงต้องลองรันเพื่อหาขนาดภาพที่โมเดลรับ
+              let probedSize = 0;
+              for (const size of [state.ortInputSize || 640, 640, 320, 416, 480]) {
+                try {
+                  const dummy = new ort.Tensor('float32', new Float32Array(3 * size * size), [1, 3, size, size]);
+                  await session.run({ [session.inputNames[0]]: dummy });
+                  probedSize = size;
+                  break;
+                } catch {}
+              }
+              if (!probedSize) throw new Error('Unsupported ONNX input size');
+              state.ortInputSize = probedSize;
+
               state.ortSession = session;
               state.ortModelSource = url.startsWith('./')
                 ? `YOLOv8 best.onnx (${state.ortInputSize})`
@@ -2102,12 +2115,21 @@
         const dims = outTensor.dims;
         const data = outTensor.data;
 
+        // ตรวจเฉพาะช่องคะแนน ห้ามรวมพิกัดกรอบ (ค่าเป็นพิกเซล) มิฉะนั้นจะทำ sigmoid ซ้ำ
         let needsSigmoid = false;
-        const probeLimit = Math.min(data.length, 4096);
-        for (let i = 4; i < probeLimit; i++) {
-          if (data[i] < -0.02 || data[i] > 1.02) {
-            needsSigmoid = true;
-            break;
+        if (dims.length === 3) {
+          const channelMajor = dims[1] < dims[2];
+          const nCols = channelMajor ? dims[1] : dims[2];
+          const nRows = channelMajor ? dims[2] : dims[1];
+          const scoreEnd = !channelMajor && nCols === 6 ? 5 : nCols;
+          for (let c = 4; c < scoreEnd && !needsSigmoid; c++) {
+            for (let r = 0; r < nRows; r++) {
+              const v = data[channelMajor ? c * nRows + r : r * nCols + c];
+              if (v < -0.02 || v > 1.02) {
+                needsSigmoid = true;
+                break;
+              }
+            }
           }
         }
         const parseScore = (rawVal) => (needsSigmoid ? sigmoid(rawVal) : rawVal);
@@ -4776,21 +4798,22 @@
           const elapsed = Math.round(performance.now() - t0);
 
           // Step 3: Verified Match -> Output Final OCR Reading & Light up Green Status Borders
-          setDetectionVisualStatus(parsed.valid ? 'green' : 'amber', parsed.badgeClass || '');
+          setDetectionVisualStatus(parsed.valid && isConsistent ? 'green' : 'amber', parsed.badgeClass || '');
 
           el.detectedPlateText.textContent = parsed.plate;
           el.detectedProvinceText.textContent = `จังหวัด: ${parsed.province || 'ไม่ระบุ'}`;
           el.detectedPlateType.textContent = parsed.category;
           el.metaConfidence.textContent = `ความมั่นใจ: ${combinedConf}%`;
-          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector} • ตรวจตรงกัน (${attemptNumber} รอบ)`;
+          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector} • ${isConsistent ? 'ตรวจตรงกัน' : 'ยังไม่ตรงกัน'} (${attemptNumber} รอบ)`;
           el.metaLatency.textContent = `เวลา: ${elapsed} ms`;
 
           if (parsed.valid) {
             if (state.mode === 'camera') {
               lockCameraAfterVerifiedPlate(parsed.plate);
-            } else {
-              el.stageOverlayBadge.textContent = `ตรงกันแล้ว • อ่านป้าย: ${parsed.plate}`;
             }
+            el.stageOverlayBadge.textContent = isConsistent
+              ? `ตรงกันแล้ว • อ่านป้าย: ${parsed.plate}`
+              : `ยังไม่ตรงกัน • โปรดตรวจสอบ: ${parsed.plate}`;
 
             if (document.activeElement !== el.manualPlateInput) {
               el.manualPlateInput.value = parsed.plate;
@@ -4808,7 +4831,7 @@
               sourceMode: state.mode === 'camera' ? `กล้องสด (${state.zoom.current.toFixed(1)}x)` : 'รูปภาพ'
             };
 
-            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && combinedConf >= 82) {
+            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && isConsistent && combinedConf >= 82) {
               const lastTs = state.recentAutoSaved.get(parsed.plate) || 0;
               if (Date.now() - lastTs > 60000) {
                 state.recentAutoSaved.set(parsed.plate, Date.now());
@@ -5189,7 +5212,7 @@
           flushSyncQueue();
 
           // Unlock frame pipeline automatically after saving so the next vehicle can be scanned
-          if (state.mode === 'camera' && state.isFrameLocked && state.settings.autoSave !== 'auto') {
+          if (state.mode === 'camera' && state.isFrameLocked && sourceMode !== 'กล้องสด (อัตโนมัติ)') {
             setTimeout(() => unlockPipelineForNextScan(false), 600);
           }
         } finally {
