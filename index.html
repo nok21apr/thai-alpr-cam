@@ -334,7 +334,8 @@
       border: 1px solid var(--ui-border);
       color: var(--ui-text-sub);
       white-space: nowrap;
-      cursor: pointer;
+      cursor: default;
+      user-select: none;
     }
 
     .status-dot {
@@ -872,10 +873,10 @@
         <div class="card-header">
           <h2 class="card-title" id="scannerHeading">จุดสแกนป้ายทะเบียน</h2>
           <div class="chip-row">
-            <button type="button" class="status-chip" id="modelStatusChip" title="แตะเพื่อดูสถานะโมเดล ONNX">
+            <span class="status-chip" id="modelStatusChip" role="status" aria-live="polite">
               <span class="status-dot" id="modelStatusDot"></span>
               <span id="modelStatusText">กำลังโหลดโมเดล...</span>
-            </button>
+            </span>
           </div>
         </div>
 
@@ -931,7 +932,6 @@
     <section class="bento-card bento-result" aria-labelledby="resultHeading" aria-live="polite">
       <div class="card-header">
         <h2 class="card-title" id="resultHeading">ผลการอ่านป้ายและบันทึก</h2>
-        <span class="status-chip" id="syncStatusChip">ซิงก์พร้อม</span>
       </div>
 
       <div class="result-body">
@@ -1200,7 +1200,6 @@
         modelStatusChip: document.getElementById('modelStatusChip'),
         modelStatusDot: document.getElementById('modelStatusDot'),
         modelStatusText: document.getElementById('modelStatusText'),
-        syncStatusChip: document.getElementById('syncStatusChip'),
         btnInstallPwa: document.getElementById('btnInstallPwa'),
         btnOpenSettings: document.getElementById('btnOpenSettings'),
         tabCamera: document.getElementById('tabCamera'),
@@ -2643,10 +2642,11 @@
             const bh = maxY - minY + 1;
             const centerRelY = ((minY + maxY) / 2 - y1) / Math.max(1, rowH);
             const isHyphen = bw >= 7 && bh >= 3 && bh < rowH * 0.45 && centerRelY >= 0.32 && centerRelY <= 0.68;
+            const isSubBase = minY >= y1 + rowH * 0.64 && area >= 14 && bw >= 8 && bh >= 4 && bh < rowH * 0.28;
 
-            if (area >= 18 && (bh >= rowH * 0.24 || isHyphen)) {
-              const baseBox = { x1: minX, y1: minY, x2: maxX, y2: maxY, w: bw, h: bh, isHyphen };
-              const splitPieces = splitWideBlobAtValleys(mask, w, baseBox, rowH);
+            if ((area >= 18 && (bh >= rowH * 0.24 || isHyphen)) || isSubBase) {
+              const baseBox = { x1: minX, y1: minY, x2: maxX, y2: maxY, w: bw, h: bh, isHyphen, isSubBase };
+              const splitPieces = isSubBase ? [baseBox] : splitWideBlobAtValleys(mask, w, baseBox, rowH);
               for (const p of splitPieces) rawBoxes.push(p);
             }
           }
@@ -2664,12 +2664,13 @@
           const overlapX = Math.max(0, Math.min(prev.x2, box.x2) - Math.max(prev.x1, box.x1) + 1);
           const minW = Math.min(prev.w, box.w);
           const combinedW = Math.max(prev.x2, box.x2) - Math.min(prev.x1, box.x1) + 1;
+          const hasSubBasePart = Boolean(prev.isSubBase || box.isSubBase);
 
           const isVerticalPart =
-            overlapX >= minW * 0.42 &&
+            overlapX >= minW * (hasSubBasePart ? 0.35 : 0.42) &&
             !prev.isHyphen &&
             !box.isHyphen &&
-            combinedW <= rowH * 0.95;
+            combinedW <= rowH * (hasSubBasePart ? 1.02 : 0.95);
 
           if (isVerticalPart) {
             prev.x1 = Math.min(prev.x1, box.x1);
@@ -2678,12 +2679,13 @@
             prev.y2 = Math.max(prev.y2, box.y2);
             prev.w = prev.x2 - prev.x1 + 1;
             prev.h = prev.y2 - prev.y1 + 1;
+            prev.isSubBase = false;
           } else {
             merged.push({ ...box });
           }
         }
 
-        return merged;
+        return merged.filter((b) => !b.isSubBase);
       }
 
       function getRowHorizontalBounds(mask, w, y1, y2) {
@@ -2899,6 +2901,34 @@
         const aspect = bw / bh;
         const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
 
+        const countHorizontalRuns = (xa, xb, ya, yb) => {
+          let maxRuns = 0;
+          const yStart = Math.max(box.y1, ya);
+          const yEnd = Math.min(box.y2, yb);
+          const xStart = Math.max(box.x1, xa);
+          const xEnd = Math.min(box.x2, xb);
+          for (let y = yStart; y <= yEnd; y++) {
+            let runs = 0;
+            let inRun = false;
+            let gap = 0;
+            const rowOff = y * w;
+            for (let x = xStart; x <= xEnd; x++) {
+              if (mask[rowOff + x]) {
+                if (!inRun) {
+                  runs++;
+                  inRun = true;
+                }
+                gap = 0;
+              } else if (inRun) {
+                gap++;
+                if (gap >= 2) inRun = false;
+              }
+            }
+            if (runs > maxRuns) maxRuns = runs;
+          }
+          return maxRuns;
+        };
+
         const tcStartX = box.x1 + Math.floor(bw * 0.34);
         const tcEndX = box.x1 + Math.ceil(bw * 0.68);
         let topOpenDepth = 0;
@@ -2914,7 +2944,9 @@
 
         const findMinInkY = (x0, x1) => {
           let bestY = box.y2;
-          for (let x = x0; x <= x1; x++) {
+          const xa = Math.max(box.x1, x0);
+          const xb = Math.min(box.x2, x1);
+          for (let x = xa; x <= xb; x++) {
             for (let y = box.y1; y <= box.y2; y++) {
               if (mask[y * w + x]) {
                 if (y < bestY) bestY = y;
@@ -2924,14 +2956,42 @@
           }
           return bestY;
         };
-        const leftShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.14), box.x1 + Math.ceil(bw * 0.34));
+
+        const leftShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.12), box.x1 + Math.ceil(bw * 0.34));
         const centerRoofY = findMinInkY(box.x1 + Math.floor(bw * 0.42), box.x1 + Math.ceil(bw * 0.58));
-        const rightShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.66), box.x1 + Math.ceil(bw * 0.86));
-        const extremeRightTopY = findMinInkY(box.x1 + Math.floor(bw * 0.84), box.x2);
+        const rightShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.64), box.x1 + Math.ceil(bw * 0.84));
+        const extremeRightTopY = findMinInkY(box.x1 + Math.floor(bw * 0.80), box.x2);
 
         const topCenterDip = (centerRoofY - Math.max(leftShoulderY, rightShoulderY)) / bh;
-        // Positive when right tail rises ABOVE left shoulder roof (ช vs ข, ส vs ล, ศ vs ค, ฮ vs อ)
+        // Positive when right tail rises ABOVE left shoulder roof (ช/ส/ศ/ฮ and ฝ/ฟ/ฬ)
         const rightTailAscender = (leftShoulderY - extremeRightTopY) / bh;
+
+        // Extend rightTailAscender: detect tall right ascenders & top-right curl/loop (ฝ vs ฟ vs ฬ)
+        const ascEndY = Math.max(box.y1 + 2, Math.min(box.y2, leftShoulderY - 2));
+        const split62X = box.x1 + Math.floor(bw * 0.62);
+        let tl60Ink = 0, tl60Area = 0;
+        let ascMinX = box.x2 + 1, ascMaxX = box.x1 - 1;
+        for (let y = box.y1; y <= ascEndY; y++) {
+          for (let x = box.x1; x <= box.x2; x++) {
+            if (x < split62X) {
+              tl60Area++;
+              if (mask[y * w + x]) tl60Ink++;
+            } else if (mask[y * w + x]) {
+              if (x < ascMinX) ascMinX = x;
+              if (x > ascMaxX) ascMaxX = x;
+            }
+          }
+        }
+        const topLeft60Ratio = tl60Area > 0 ? tl60Ink / tl60Area : 0;
+        const hasRightAscender = rightTailAscender >= 0.15 && topLeft60Ratio <= 0.10;
+        const ascWidthRatio = ascMaxX >= ascMinX ? (ascMaxX - ascMinX + 1) / bw : 0;
+        const hasUpperRightHole = hasRightAscender &&
+          countEnclosedWhiteHoles(mask, w, box.x1 + Math.floor(bw * 0.56), box.x2, box.y1, Math.min(box.y2, leftShoulderY + 2)) >= 1;
+        const farRightTopY = findMinInkY(box.x1 + Math.floor(bw * 0.90), box.x2);
+        const farRightDropRatio = (farRightTopY - extremeRightTopY) / bh;
+        const hasRightAscenderCurl = hasRightAscender && (
+          hasUpperRightHole || ascWidthRatio >= 0.24 || farRightDropRatio >= 0.05
+        );
 
         const topBandY1 = box.y1 + Math.max(2, Math.floor(bh * 0.22));
         const split65X = box.x1 + Math.floor(bw * 0.65);
@@ -2951,51 +3011,118 @@
         const topRightRatio = trArea > 0 ? trInk / trArea : 0;
         const hasTopAscender = aspect < 0.72 && topLeftRatio <= 0.06 && topRightRatio >= 0.28;
 
+        // Center peak measured both across full box and relative to body height (leftShoulderY..y2)
         const midPeakTopY = findMinInkY(box.x1 + Math.floor(bw * 0.38), box.x1 + Math.ceil(bw * 0.62));
         const centerPeakRatio = (box.y2 - midPeakTopY + 1) / bh;
+        const bodyH = Math.max(1, box.y2 - leftShoulderY + 1);
+        const bodyCenterPeakRatio = (box.y2 - midPeakTopY + 1) / bodyH;
+        const bodyVerticalStems = countHorizontalRuns(
+          box.x1,
+          box.x2,
+          leftShoulderY + Math.floor(bodyH * 0.32),
+          leftShoulderY + Math.floor(bodyH * 0.68)
+        );
+
+        // Bottom pedestal split detector (ฐ vs ญ)
+        let minNeckInk = bw + 1;
+        let neckY = -1;
+        const neckStartY = box.y1 + Math.floor(bh * 0.56);
+        const neckEndY = box.y1 + Math.floor(bh * 0.82);
+        for (let y = neckStartY; y <= neckEndY; y++) {
+          let ink = 0;
+          const rowOff = y * w;
+          for (let x = box.x1; x <= box.x2; x++) {
+            if (mask[rowOff + x]) ink++;
+          }
+          if (ink < minNeckInk) {
+            minNeckInk = ink;
+            neckY = y;
+          }
+        }
+
+        let hasBottomPedestalSplit = false;
+        let upperVerticalStems = 0;
+        if (neckY > box.y1) {
+          const upperH = neckY - box.y1;
+          const pedH = box.y2 - neckY;
+          let pedMinX = box.x2 + 1, pedMaxX = box.x1 - 1, pedInk = 0;
+          for (let y = neckY + 1; y <= box.y2; y++) {
+            for (let x = box.x1; x <= box.x2; x++) {
+              if (mask[y * w + x]) {
+                pedInk++;
+                if (x < pedMinX) pedMinX = x;
+                if (x > pedMaxX) pedMaxX = x;
+              }
+            }
+          }
+          const pedWRatio = pedMaxX >= pedMinX ? (pedMaxX - pedMinX + 1) / bw : 0;
+          if (
+            (minNeckInk === 0 || (minNeckInk <= 2 && pedWRatio >= 0.48)) &&
+            upperH >= bh * 0.50 &&
+            pedH >= bh * 0.13 &&
+            pedWRatio >= 0.40 &&
+            pedInk >= 12
+          ) {
+            hasBottomPedestalSplit = true;
+            upperVerticalStems = countHorizontalRuns(
+              box.x1,
+              box.x2,
+              box.y1 + Math.floor(upperH * 0.32),
+              box.y1 + Math.floor(upperH * 0.68)
+            );
+          }
+        }
+
+        // Narrow right-side descender tail detector (ฎ vs ฏ)
+        const regionFill = (xa, xb, ya, yb) => {
+          let ink = 0, area = 0;
+          for (let y = ya; y <= yb; y++) {
+            for (let x = xa; x <= xb; x++) {
+              area++;
+              if (mask[y * w + x]) ink++;
+            }
+          }
+          return area > 0 ? ink / area : 0;
+        };
+        const midY0 = box.y1 + Math.floor(bh * 0.32);
+        const midY1 = box.y1 + Math.floor(bh * 0.60);
+        const botY0 = box.y1 + Math.floor(bh * 0.76);
+        const lSplitX = box.x1 + Math.floor(bw * 0.42);
+        const rSplitX = box.x1 + Math.ceil(bw * 0.56);
+
+        const midLeftInk = regionFill(box.x1, lSplitX, midY0, midY1);
+        const midRightInk = regionFill(rSplitX, box.x2, midY0, midY1);
+        const botLeftInk = regionFill(box.x1, lSplitX, botY0, box.y2);
+        const botRightInk = regionFill(rSplitX, box.x2, botY0, box.y2);
+
+        const hasNarrowDescender =
+          aspect <= 0.72 &&
+          midLeftInk >= 0.16 &&
+          midRightInk >= 0.16 &&
+          botLeftInk <= 0.06 &&
+          botRightInk >= 0.16;
+
+        const descenderMaxCrossings = hasNarrowDescender
+          ? countHorizontalRuns(box.x1, box.x2, box.y1 + Math.floor(bh * 0.70), box.y1 + Math.floor(bh * 0.92))
+          : 0;
 
         const uhX0 = box.x1 + Math.floor(bw * 0.24);
         const uhX1 = box.x1 + Math.ceil(bw * 0.62);
         const uhY0 = box.y1 + Math.floor(bh * 0.08);
         const uhY1 = box.y1 + Math.ceil(bh * 0.46);
-        let uhInk = 0, uhArea = 0;
-        for (let y = uhY0; y <= uhY1; y++) {
-          for (let x = uhX0; x <= uhX1; x++) {
-            uhArea++;
-            if (mask[y * w + x]) uhInk++;
-          }
-        }
-        const upperHeadFill = uhArea > 0 ? uhInk / uhArea : 0;
+        const upperHeadFill = regionFill(uhX0, uhX1, uhY0, uhY1);
 
         const mcX0 = box.x1 + Math.floor(bw * 0.30);
         const mcX1 = box.x1 + Math.ceil(bw * 0.70);
         const mcY0 = box.y1 + Math.floor(bh * 0.32);
         const mcY1 = box.y1 + Math.ceil(bh * 0.68);
-        let mcInk = 0, mcArea = 0;
-        for (let y = mcY0; y <= mcY1; y++) {
-          for (let x = mcX0; x <= mcX1; x++) {
-            mcArea++;
-            if (mask[y * w + x]) mcInk++;
-          }
-        }
-        const midCrossInk = mcArea > 0 ? mcInk / mcArea : 0;
+        const midCrossInk = regionFill(mcX0, mcX1, mcY0, mcY1);
 
         const loY0 = box.y1 + Math.floor(bh * 0.58);
         const llX1 = box.x1 + Math.floor(bw * 0.42);
         const lrX0 = box.x1 + Math.ceil(bw * 0.58);
-        let llInk = 0, llArea = 0, lrInk = 0, lrArea = 0;
-        for (let y = loY0; y <= box.y2; y++) {
-          for (let x = box.x1; x <= llX1; x++) {
-            llArea++;
-            if (mask[y * w + x]) llInk++;
-          }
-          for (let x = lrX0; x <= box.x2; x++) {
-            lrArea++;
-            if (mask[y * w + x]) lrInk++;
-          }
-        }
-        const lowerLeftInk = llArea > 0 ? llInk / llArea : 0;
-        const lowerRightInk = lrArea > 0 ? lrInk / lrArea : 0;
+        const lowerLeftInk = regionFill(box.x1, llX1, loY0, box.y2);
+        const lowerRightInk = regionFill(lrX0, box.x2, loY0, box.y2);
 
         return {
           valid: true,
@@ -3004,8 +3131,16 @@
           topOpenDepth,
           topCenterDip,
           rightTailAscender,
+          hasRightAscender,
+          hasRightAscenderCurl,
           hasTopAscender,
           centerPeakRatio,
+          bodyCenterPeakRatio,
+          bodyVerticalStems,
+          hasBottomPedestalSplit,
+          upperVerticalStems,
+          hasNarrowDescender,
+          descenderMaxCrossings,
           upperHeadFill,
           midCrossInk,
           lowerLeftInk,
@@ -3019,17 +3154,39 @@
         const g = analyzeGlyphGeometry(mask, w, box);
         if (!g.valid) return ocrChar;
 
+        // Group 8: ฐ ↔ ญ (Detached bottom pedestal/base split)
+        if (g.hasBottomPedestalSplit && ['ฐ', 'ญ', 'บ', 'ธ', 'จ', 'ร', 'ณ', 'ฌ', 'ย', 'ษ', 'พ'].includes(ocrChar)) {
+          return g.upperVerticalStems >= 3 ? 'ญ' : 'ฐ';
+        }
+
+        // Group 9: ฎ ↔ ฏ (Narrow right-side descender tail: smooth curl vs 2 zig-zag waves)
+        if (g.hasNarrowDescender && ['ฎ', 'ฏ', 'ภ', 'ถ', 'ก', 'ต', 'ด', 'ค', 'ร', 'ฤ'].includes(ocrChar)) {
+          return g.descenderMaxCrossings >= 3 ? 'ฏ' : 'ฎ';
+        }
+
         // Group 1: จ ↔ ธ
         if (ocrChar === 'จ' && g.topOpenDepth >= 0.48 && g.holes === 0) return 'ธ';
         if (ocrChar === 'ธ' && g.topOpenDepth <= 0.12 && g.holes >= 1) return 'จ';
 
-        // Group 2: ผ ↔ พ ↔ ฝ ↔ ฟ ↔ ฆ
-        if (ocrChar === 'ฝ' && !g.hasTopAscender) return 'ผ';
-        if (ocrChar === 'ฟ' && !g.hasTopAscender) return 'พ';
-        if (ocrChar === 'ผ' && (g.holes >= 2 || g.upperHeadFill >= 0.36)) return 'ฆ';
-        if (ocrChar === 'ฆ' && g.holes === 0 && g.upperHeadFill < 0.20) return 'ผ';
-        if (ocrChar === 'ผ' && g.holes === 0 && g.centerPeakRatio >= 0.85 && g.upperHeadFill < 0.24) return 'พ';
-        if (ocrChar === 'พ' && g.holes === 0 && g.centerPeakRatio <= 0.64 && g.upperHeadFill < 0.24) return 'ผ';
+        // Group 2: ผ ↔ ฝ ↔ พ ↔ ฟ ↔ ฬ ↔ ฆ (W-valley family + rightTailAscender)
+        if (['ผ', 'ฝ', 'พ', 'ฟ', 'ฬ', 'ฆ', 'บ', 'ป', 'ม'].includes(ocrChar)) {
+          if (g.hasRightAscender && g.bodyVerticalStems >= 3) {
+            if (g.bodyCenterPeakRatio >= 0.80) {
+              return g.hasRightAscenderCurl ? 'ฬ' : 'ฟ';
+            }
+            return 'ฝ';
+          }
+          if (!g.hasRightAscender) {
+            if (ocrChar === 'ผ' && (g.holes >= 2 || g.upperHeadFill >= 0.36)) return 'ฆ';
+            if (ocrChar === 'ฆ' && g.holes === 0 && g.upperHeadFill < 0.20) return 'ผ';
+            if (g.bodyVerticalStems >= 3 && g.upperHeadFill < 0.26) {
+              if (g.bodyCenterPeakRatio >= 0.80) return 'พ';
+              if (g.bodyCenterPeakRatio <= 0.72) return 'ผ';
+            }
+            if (ocrChar === 'ฝ') return 'ผ';
+            if (ocrChar === 'ฟ' || ocrChar === 'ฬ') return 'พ';
+          }
+        }
 
         // Group 3: บ ↔ ป ↔ ษ
         if (ocrChar === 'ป' && !g.hasTopAscender) return 'บ';
@@ -3664,7 +3821,7 @@
               const leftChars = Array.from(rawLeftTxt);
 
               let leftTxt = rawLeftTxt;
-              if (leftChars.length >= 2 && leftCharBoxes.length >= 2) {
+              if (leftChars.length >= 1 && leftCharBoxes.length >= 1) {
                 leftTxt = leftChars.map((ch, ci) => {
                   const boxIdx = leftCharBoxes.length - (leftChars.length - ci);
                   if (boxIdx >= 0 && boxIdx < leftCharBoxes.length) {
@@ -4220,11 +4377,8 @@
 
       async function flushSyncQueue() {
         if (!GAS_WEB_APP_URL || state.syncQueue.length === 0 || !navigator.onLine) {
-          updateSyncBadge();
           return;
         }
-
-        el.syncStatusChip.textContent = `กำลังซิงก์ (${state.syncQueue.length})`;
 
         while (state.syncQueue.length > 0) {
           const item = state.syncQueue[0];
@@ -4254,17 +4408,14 @@
         }
 
         renderLogs();
-        updateSyncBadge();
       }
 
       async function pullLatestFromSheets(silent = false) {
         if (!GAS_WEB_APP_URL || state.isSyncingNow || !navigator.onLine) {
-          updateSyncBadge();
           return;
         }
         state.isSyncingNow = true;
         try {
-          el.syncStatusChip.textContent = 'กำลังดึงข้อมูล...';
           await flushSyncQueue();
 
           const cacheBust = Date.now();
@@ -4309,17 +4460,6 @@
           if (!silent) showToast('ไม่สามารถดึงข้อมูลล่าสุดจาก Sheets ได้ (ใช้ข้อมูลในเครื่อง)');
         } finally {
           state.isSyncingNow = false;
-          updateSyncBadge();
-        }
-      }
-
-      function updateSyncBadge() {
-        if (!navigator.onLine) {
-          el.syncStatusChip.textContent = `ออฟไลน์ (ค้าง ${state.syncQueue.length})`;
-        } else if (state.syncQueue.length > 0) {
-          el.syncStatusChip.textContent = `รอซิงก์ (${state.syncQueue.length})`;
-        } else {
-          el.syncStatusChip.textContent = 'ซิงก์แล้ว';
         }
       }
 
@@ -4487,14 +4627,6 @@
           if (el.previewImg.src) analyzeFrame(el.previewImg, true);
         });
 
-        el.modelStatusChip.addEventListener('click', () => {
-          if (state.ortSession) {
-            showToast(`เชื่อมต่อโมเดล ${state.ortModelSource} สำเร็จแล้ว`);
-          } else {
-            showToast(`โหมดจับกรอบแผ่นป้าย (${state.ortLastError || 'ไม่พบไฟล์ best.onnx'})`);
-          }
-        });
-
         el.savePlateForm.addEventListener('submit', (e) => {
           e.preventDefault();
           const val = el.manualPlateInput.value;
@@ -4549,10 +4681,8 @@
           if (!document.hidden) pullLatestFromSheets(true);
         });
         window.addEventListener('online', () => {
-          updateSyncBadge();
           pullLatestFromSheets(true);
         });
-        window.addEventListener('offline', updateSyncBadge);
         window.addEventListener('beforeunload', () => {
           stopCamera();
           if (state.activeObjectUrl) URL.revokeObjectURL(state.activeObjectUrl);
@@ -4568,7 +4698,6 @@
       populateProvinceDatalist();
       bindEvents();
       if (state.logs.length > 0) renderLogs();
-      updateSyncBadge();
       initEngines();
 
       pullLatestFromSheets(true);
