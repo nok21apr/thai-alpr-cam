@@ -1353,7 +1353,7 @@
 
       <div class="field-group">
         <label class="field-label" for="adminPinInput">รหัสผ่านผู้ดูแล (ตรวจสอบกับ Google Apps Script)</label>
-        <input type="password" id="adminPinInput" class="text-input" inputmode="numeric" placeholder="กรอกรหัส Admin PIN" autocomplete="off" />
+        <input type="password" id="adminPinInput" class="text-input" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="กรอกรหัส Admin PIN (ตัวอักษรหรือตัวเลข)" autocomplete="off" />
       </div>
 
       <div class="modal-footer">
@@ -2233,8 +2233,8 @@
           });
 
           return validPlates.map((box) => {
-            const padW = box.w * 0.04;
-            const padH = box.h * 0.05;
+            const padW = box.w * 0.07;
+            const padH = box.h * 0.12;
             const x = Math.max(0, Math.round(box.x - padW));
             const y = Math.max(0, Math.round(box.y - padH));
             const w = Math.min(srcW - x, Math.round(box.w + padW * 2));
@@ -3382,6 +3382,8 @@
         const holes = holeInfo.count;
 
         if (aspect < 0.35 && holes === 0) return '1';
+        // 3 กับ 5: เชื่อผล OCR ไม่ให้กฎรูปทรงเขียนทับ
+        if (holes === 0 && (digitChar === '3' || digitChar === '5')) return digitChar;
 
         const midX = box.x1 + Math.floor(bw * 0.5);
         const topEndY = box.y1 + Math.max(2, Math.floor(bh * 0.18));
@@ -3893,6 +3895,96 @@
       /* ========================================================================
          11. 77 PROVINCES MATCHER & THAI PLATE GRAMMAR ENGINE
          ======================================================================== */
+      const PLATE_TEMPLATES = [["ธ",71,"0ffe3fff3fff7fff7c00ff00ffe07ff803fc007c381e3c1e3c1e3c1e3c1e3c1e3c1e3c1e3c1e3c1e3ffe3ffe3ffc3ff8"],["ห",70,"381cfc3efc7ffc7ffc7ffc7e7c7e3cfe3ffe3fef3fdf3f9f3f1f3f1f3f1f3f1f3e1f3e1f3e1f3e1f3e1f3e1f3c1e1c0e"],["7",53,"fffeffffffffffff003f003e007c00fc00f801f001f003e003e007c007c007c00f800f800f801f801f801f001f001f00"],["8",55,"07e01ff83ffc3e7c7c3e781e781e783e7c7c3ffc1ff83ffc7ffe7c3ef81ff81ff81ff81ff81ffc3e7ffe3ffc1ff80fe0"],["8",53,"07e01ff83ffc3c3e783e781e781e781e3c3c3ffc1ff83ffc7ffe7c3ef81ff00ff00ff80ff81f7c3e7ffe3ffc1ff807e0"],["9",53,"07e01ff03ffc7ffcf83ef81ef01ff01ff01ff01ff81f7c3f7fff3fff1fff07ff001f701ff81efc3e7ffe3ffc1ff00fc0"],["9",53,"07c01ff03ffc7ffc7c7ef83ef01ef01ff01ff01ff01ff83f7e7f3fff3fff0fdf001e701ef83e783c7ffc3ff81ff007c0"],["ก",61,"07f01ffc3ffe7c3ef81ffc1f7e0f3e0f7c0f780ff80ff80ff00ff80ff80ff80ff80ff80ff00ff00ff00ff00ff00f700f"],["ฬ",73,"07c31ff73c7f381e783e3ffe1ffe378e780efc0efc8efccefdce7dce3dee3fee3f7e3f7e3f3e3e3e3e3e3e1e3e1e1c0e"],["9",54,"07c01ff03ffc7ffc7c7e783ef81ef01ff01ff01ff81f783f7e7f3fff1fff07df001e701e783e783c7ffc3ff81ff007c0"],["9",54,"07e01ff83ffc7ffc7c7e781ef81ff81ff81ff81ff81f783f7e7f3fff1fff0fff001e701e783e7c3c7ffc3ff81ff007c0"],["9",53,"07e01ff83ffc7ffc7c7ef81ef81ff01ff01ff01ff81f783f7eff3fff1fff0fdf001f701ef83e783e7ffc3ff81ff007c0"],["3",53,"0fe01ff03ffc7ffc783ef01ef01ef01e003e007c01f803f801fe003e000f000f700ff00ff00f780f7c3e3ffe1ffc0ff0"],["ข",63,"1f0f3fcf7fcf71eff1eff8effceffceff9ef7bcf03cf078f070f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0fff0ffe07fc"],["ก",62,"07e01ffc3ffe7c3ef81ffc0f7e0f3e0f7c0f780ff80ff80ff80ff80ff80ff80ff80ff80ff80ff80ff80ff80ff80f700f"],["3",53,"07c01ff03ff87ffc783ef01ef01ef01e003e003c03f803f803fc003e000e000f600ff00ff00f780e7c3e3ffc1ff807f0"],["5",55,"7ffefffefffefffef800f800f800f800fff0fff8fffcfe7e781e001f000f000f000ff80f781f783e7e7e3ffc1ff807e0"],["5",55,"fffefffefffefffef800f800f800f000fff0fff8fffcfe7e781e001f000f000f000ff00ff81f783e7e7e3ffc1ff807e0"],["3",52,"0fe01ff03ffc7ffc783ef01ef01ef01e003e007c01f803f801fc003e000f000f700ff00ff00ff80f7c3e3ffe1ffc0ff0"],["ก",62,"07f01ffc3ffe7c3ef81ffc0f7e0f3e0f780f780ff80ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00f700f"],["ก",61,"07f01ffc3ffe7c1ef81ffc0f7e0f3e0f780f780ff80ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00f700f"],["1",33,"003f007f00ff07ff3fffffffffff00ff007f007f007f007f007f007f007f007f007f007f007f007f007f007f007f007f"],["8",58,"07e01ff83ffc7c3c781e781e781e781e3e7c1ff81ff03ffc7e7e783ef81ff81ff81ff81ff81f783e7e7e3ffc1ff80ff0"],["1",33,"003f007f01ff07ff7fffffffffff01ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff"],["8",58,"07e01ff83ffc3c3c781e781e781e781e3e7c1ff80ff83ffc7e7e7c1ef81ff81ff81ff81ff81f7c1f7e7e3ffc1ffc0ff0"],["จ",60,"0ff03ffc7ffef03ec01f800f000f000f1f0f3f0f3f8f3fcf3fcf0fcf01ef00ef00ff007f007f003f003f001f001f000f"],["ว",55,"0ff03ff87ffef03ec01f001f001f001f001f001f001f001f001f001f001f001f001f007f007f00ff00ff00ff007f003e"],["7",56,"ffffffffffff7fff003e003e007c00f800f001f001e003e003c007c0078007800f800f000f001f001f001f001f001e00"],["8",58,"07e01ff83ffc3c3c781e781e781e781e3e7c1ff81ff83ffc7e7e7c3ef81ff81ff81ff81ff81f781e7e7e3ffc1ff80ff0"],["ญ",67,"0f073fc77fe7f1e7f0e778e778e770e770e7f0e7f0e7f0e7f0e7f0e7f0e770e778fffcfffcfc7800786700f700fe003c"],["ษ",69,"701ef81ef81ef81ef81e781e781e399e399f3b9f3b9f39ff39fe38fe381e381e381e381e381e383e3ffc3ffc3ff83ff0"],["2",56,"07e01ff83ffc7ffc7c3ef81ef81ef01e701e003e007c00fc01f803f007e00fc01f803f007e007e00fffffffffffffffe"],["4",54,"00f801f801f803f807f807f80ff80ff81ff81e783e787c787878f878f878f87cffffffffffff007c0078007800780078"],["ญ",67,"0f073fc77fc7f1e7f0e770e778e770e770e770e770e770e770e770e770e770e778ff78ff7cfe7800786230f700fe007c"],["ญ",68,"1f077f8fffcff3cff1cf79cf79cf71cff1cff1cff1cff1cff1cff1cff1cf71ef79ff79fe78e0780070e600e600fe0078"],["1",32,"007e00ff00ff03ff3fffffffffff7fff00ff00ff01ff01ff01ff01ff01ff01ff01ff01ff01ff01ff01ff01ff01ff00ff"],["0",53,"03e00ff01ff83ffc3e3c7c3e7c1e781ff81ff81ff81ff81ff81ff81ff81ff81f781f781e7c1e3c3c3f7c1ff80ff007c0"],["0",53,"03c00ff01ff83ffc7c7c7c3e783ef81ef81ef81ff81ff01ff81ff81ff81ff81ff81e781e783e7c3c3e7c1ff80ff007c0"],["ญ",68,"1f877fc7ffe7f0e7f0e778e770e770e7e0e7e0e7e0e7e0e7e0e7e0e7f0e7f8e7f8fff8fef8787800706300e700fe007c"],["น",73,"780efc0efc0efc0efc0e7c0e7c0e3c0e1c0e1c0e1c0e1c0e1c0e1c0e3c1e1c7e3cfe3dfe3fff3fff3fbf3f3f3e1e1c0c"],["ข",62,"1f0e3fcf7fcff1eff1eff8effceffdeff9cf7bcf078f078f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f9f0ffe0ffe07f8"],["พ",70,"38067c0ffc4ffccffccf7cef7cef3def3def3dff3fff3fff3fbf3f3f3f3f3f3f3f1f3e1f3e1f3e1f3e0f3c0f3c0f1806"],["5",49,"7ffcfffefffefffcf000f000f000f000fff0fff8fffcfffe783e001f000f000ff00ff01ff81f7c3e7ffe3ffc1ff807e0"],["5",49,"7ffefffefffefffcf000f000f000f000fff0fffcfffcfffe783f001f000f000ff00ff00ff81f7c3e7ffe3ffc1ff807e0"],["ก",61,"07f01ffc3ffe7c3ef81ffc0f7e0f3e0f7c0f780ff80ff80ff80ff80ff80ff80ff80ff80ff00ff00ff80ff80ff00f700e"],["ต",64,"1c183e3e7ffffffff9cff08ff00ff1cff3cff3eff3eff3eff9cf79cf79cf7b8f7b8f7f0f7f0f7f0f7e0f7c0f7c0f380f"],["7",57,"ffffffffffff7fff003f003e007c00f800f001f001e003e003c003c007c0078007800f800f000f000f000f001f001f00"],["3",55,"07e01ff03ffc7c7c783ef01ef01e701e003c007c03f803f801fe003e001f000f700ff00ff80f781f7e3e3ffc1ff807f0"],["6",56,"03f00ff81ffc3ffe3c1e7c0c78007800fdf0fff8fffcfffefc1ef81ff81ff81ff81f781f781e7c3e3f7e3ffc1ff807f0"],["3",55,"07e01ff03ffc7cfc783ef01ef01e701e003c007c03f803f801fe003e001f000f700ff80ff80f781e7e3e3ffc1ff807f0"],["6",55,"03f00ff81ffc3ffe7c1e7c0e7800f800f9f0fff8fffcfffefc1ef81ff81ff81ff81ff81f781f7c3e7f7e3ffc1ff807f0"],["ช",61,"000f000f3f1e7f9c7fdee3def1dff9dff9dffbdf7bdf079f071f0f1f0f1f0f1f0f1f0f1f0f1f0f1e0f1e0ffe0ffc0ff8"],["ศ",66,"0007000f039e1ffc3ff87cfc701ef01ee39ee79eefdeefdeffde7f9e7c1e7c1e7c1e7c1e7c1e781e781e781e780e380e"],["2",56,"0ff01ffc3ffe7ffe783ff81ff01ff01ff01f001e003e007c00fc01f803f007e00f801f001f003e007ffe7fff7fff7fff"],["6",53,"03e00ff81ffc3ffe7e3e7c0e7800f800fbf0fff8fffcfffefc1ef81ff80ff80ff80ff80f781f7c3e7ffe3ffc1ff807e0"],["6",54,"03e00ff81ffc3ffe3e3e7c0e78007800fbe0fff8fffcff7efc1ef81ef81ff81ff81f781f781e7c3e3ffe3ffc1ff807e0"],["2",57,"07f01ff83ffc7ffe7c3f781ff81ff81ff81f001e003e007c00fc01f803f007e007c00f801f003e003ffe7fff7fff7fff"],["ว",55,"07f03ffc7ffef03ec01f801f001f001f001f001f001f001f001f001f001f001f001f003f007f007f00ff007f007f003e"],["ร",61,"07811fff3fff787ef000ff80fff01ff800fc003e003e003e003e003e003e003e003e007e00fe00fe00fc00fc00fc0078"],["7",55,"ffffffffffff7fff003f003e007c00f800f001f001e003e003c003c0078007800f800f800f000f001f001f001f001f00"],["6",54,"03e00ff81ffc3ffe7c3e7c0e7800f800fbf0fff8fffcfe7efc1ef81ff81ff80ff80ff81f781f7c3e7f7e3ffc1ff807f0"],["5",55,"7ffefffefffefffcf000f000f000f000fff0fff8fffcfe7e783e001f000f000f200ff01ff01e783e7e7e3ffc1ff80fe0"],["บ",69,"3807fc0ffc0ffc0ffc0ffc0f7c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3fff3ffe3ffc"],["7",56,"ffffffffffffffff003f007e007c00f800f001f001e003e003c007c007800f800f800f000f000f001f001f001f001e00"],["ญ",72,"1f073fc77fc7f1e7e0e7f8e738e738e770e7f0e7f0e7f0e7f0e7f0e7f0e7f0e7f8fefcfefcfc7c6078f178f300f6007c"],["พ",70,"78077c0ffc4ffc4ffccffccf7cef3def3def3dff3dff3f3f3f3f3f3f3f3f3e1f3e1f3e1f3e1f3e1f3c0f3c0f3c0f1c07"],["ษ",73,"700e781efc1efc1efc1efc1e7c1e3c1e3dde3dff3dff3dff3cfe3c7e3c1e3c1e3c1e3c1e3c1e3c1e3c1e3ffe3ffc3ff8"],["จ",60,"0ff03ff87ffef03ec01f800f000f000f1f0f3f0f3f8f3f8f3fcf1fcf01ef00ff00ff007f007f003f003f001f001f000e"],["1",34,"003f007f00ff07ff7fffffffffff3fff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff"],["2",58,"07f01ff83ffc7ffe7c3e781ff81ff81ff01f003e003e007c00fc01f803f007e00fc00f801f003e007ffe7fff7fff7fff"],["ส",63,"0007000f0ffe3ffc7ffcf07cc01e801e3e1e7f9e7f9ef9def1fef0fef0fef07ef07efc3efe3efe3efe3e7e1e7e1e3c1c"],["1",33,"007f007f01ff07ff3fffffffffff01ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff007e"],["ศ",66,"000f031f1ffe3ffc7ffc7c7cf81cf91cf39cf7dcffdcffdcffdcff9c7c1c7c1c781c781c781c781c781c781c381c781c"],["ห",67,"781cfc3efc3ffc7ffc3f7c3f7c7e3cfe3dfe3fff3fcf3f8f3f0f3f0e3f0e3f0f3f0e3e0e3e0e3e0e3e0e3e0e3c0e3c0e"],["ข",63,"1f0e3f8f7fcf71eff1eff9effdeffdeff9ef7bcf038f078f0f8f0f8f0f8f0f8f0f8f0f8f0f8f0f8f0f9f0ffe0ffe07fc"],["ล",62,"0ff03ff87ffcf87ee01fc00f0c0f3f0f7fcf7fcff9eff0fff07ff07ff07ff03ffc3ffe3ffe1fff1fff1f7e1f7e0f3c0e"],["2",56,"07001ff83ffc3ffc7e7e7c1ef81ef81ef01e001e007e00fc01fc03f807f00fe01f803f003e007e007fffffffffffffff"],["ข",65,"1e0f3f8f7fcf7fcff9eff9effceffdeffdef7dcf7bcf078f078f078f078f078f078f078f078f078f079f07ff07fe07fc"],["บ",66,"380f7e0ffe0ffe0ffe0ffe0f7e0f3e0f1e0f1e0f1e0f1e0f1e0f1e0f1e0f1e0f1e0f1e0f1e0f1e1f1fff1fff1ffe1ffc"],["ข",64,"0e0f3f8f7fcfffcff9cff9effceffceffdef7dcf7bcf078f078f078f078f078f078f078f078f078f07ff07ff07fe07fc"],["ง",55,"007c00fe01ff01ff01ff40ffe07fe03ff01ff81ffc1f7c1f3e1f1f1f1f9f0f9f07ff03ff03ff01ff00ff007f007f003f"],["ต",67,"0e383ffc3ffe7fff7ffff80ff98ff3cff7cff7eff3eff3cffbcf7bcf7f8f7f8f7f8f7f0f7f0f7f0f7e0f7e1f7c1f3c0f"],["ฎ",59,"03f00ffc1ffe3c1f3c0f1f0f078f1e0f1e0f1c0f3c0f7c0ffc0ffc0ffc0ffc0f780f008f09cf3f8f7fcf7fff7f3f1c1e"],["ร",62,"0fe33fff7fff783cf800ffe0fff007fc007c003c003e003e003e003e003e003e003e007e00fe00fe00fc00fc00fc0078"],["0",52,"0fe03ff87ffe781ef00fe00fe007e007e007f007f007e007e007e007f007f007f007f007f0077007780e3f7e1ff807e0"],["4",55,"000f001f001f003f007f007f00ff01ff03cf03cf078e0f0e0e1e1e1e3c1e381e781ef81effffffff001e001e001e001e"],["ส",63,"000f001f3ffefffefffefffff01ff00f000f001f0fff7ffffffffffff01ff01ff81ffc1ffe1ffe1ffe1ffe1f7c1f3c0e"],["ย",66,"3c0f7e0ffe0ffe0ffe0ffe0ffe0ffc0ff80ff80f7c0f7e0f7e0ff80ff80ff00ff00ff00ff80ff81ffffffffe7ffe3ffc"],["ท",70,"381e781ffc3ffc3ffc7ffc7ffc7f7ccf3ccf3d8f3f8f3f8f3f0f3f0f3f0f3f0f3f0f3e0f3e0f3e0f3e0f3c0f3c0f3c0f"],["ฆ",59,"4407ff0fff0fc78fc38fe38ff38ff38fe78fc78f1f0f3e0f7c0f7c0ffe0fff8fffeffffffcfffc7ffc3ff81ff01f000f"],["ษ",74,"7804781efc1efc1efc1efc1e7c1e3c9e3dde3ddf3ddf3dff3dff3cfe3c1e3c1e3c1e3c1e3c1e3c1e3ffe3ffc3ffc1ff8"],["ธ",79,"01060ffe3fff7fff7fff7c00fc00ffc0fff8fffc00fe001e000f1e0f1e0f1e0f1e0f1e071e070e070e0f0fff0ffe0ffe"],["ษ",76,"380c7c1efc1efc1efc1efc1e7c1e7cde3dff3fff3fff3fff3dfe3cfe3c1e3c1e3c1e3c1e3c1e3c1e3ffe3ffe3ffc3ff8"],["ค",69,"07e01ff83ffc7ffe781ff81ff38ff7cff7efffefffefffcf7f8f7e0f7e0f7e0f7e0f3c0f3c0f3c0f3c0f3c0f3c0f3806"],["4",59,"007800f800f801f803f803f807f807f80ff81ff81ef83ef87cf87cf8fffeffffffffffff7fff00f800f800f800f80078"],["ฉ",69,"07f01ff87ffcf23cd81e801e101e381e7c1efc1efc1e7c1e7c1e3c1e1c1e1c3c1c7e1cfe1ffe1f7f1e7e1d3e1b1d0606"],["ม",66,"18033c07fc0ffc0ffc0f7c0f3e0f3e0f1e0f1c0f1c0f1c0f1c0f1f0f3fef7ff7fcfffc7ffc3ffc3ffc1f7c0f3a060c00"],["ฌ",79,"1f023fc77fc7f9e7e0e7f0e7f8e778e778e770e7f0e7f0e7f0e7f0e7f0e7f0e7f1f7fbffffffffffffffffff7bef71c7"],["ฌ",81,"0f063fc77fc7f9e7f0e7f0e7f8e738e778e770e7f0e7f0e7f0e7f0e7f0e7f0e7f1e7fbffffffffffffff7fff7bef39c7"],["0",56,"03f00ff81ffc3ffe3ffe7e3f7c1f7c1ffc1ffc0ffc0ff80ff80ff80ffc0ffc0ffc1f7c1f7e3f7f7e3ffe1ffc0ff803e0"],["ฐ",54,"0fc33fff7fff7c7effc0fff8fffe007e0f9f1fdf1fff1fff1fff07ff00ff007f003f001f001e001f007f07ff07ff03ae"],["พ",71,"380e7c0ffccffccffccffdef7def7def3fff3fff3fff3fff3fff3f7f3f3f3f3f3f3f3e3f3e1f3e1f3e1f3e1f3c0f1806"],["ฒ",80,"31867bc77fe7ffe7ffe7e6e7e4e7eee7efe7ffe7efe7ffe7f6e7f6e7fee7fee77df77fff7fff7fff7bff7bff73ef71c6"],["4",58,"007800f800f801f803f803f807f80ff80ff81ff81ef83ef87cf878f8fffeffffffffffff7fff00f800f800f800f80078"],["ณ",82,"1f063f8f7fcffbcfe1eff0eff8ef78ef78ef70eff0eff0eff0eff0eff0eff0eff0eff8fef8fefcfffcfff8ff78ff70e6"],["0",60,"07e00ff01ff83ffc3ffe7e3e7c3e7c1e781ff81ff81ff81ff81ff81ff81ff81f781e7c3e7c3e7e7c3ffc3ff80ff007e0"],["ด",64,"0ff01ffc7ffe7ffefc1ff81ff80ff3dff3fffffffbfffbfff9fff9dffbdffbdf7f9f7f8f7f1f7f1f7e1f7e1f7c0f7c0f"],["ผ",64,"380e7c1ffe1ffe1ffe1ffe1ffc1ffc1ff81ff99ff99ffbdffbdffffffffffffffffffffffe7ffe7ffc3ffc3ff81f781e"],["4",58,"007800f801f801f803f803f807f80ff80ff81f781e783e787c787878ffffffffffffffff7fff00780078007800780078"],["ช",64,"000f000f1f1e7fbc7ffef3defbdefdffffdfffdf7fdf3f9f0f9f0f9f0f9f0f9f0f9f0f9f0f9f0f9f0fbe0ffe0ffe0ffc"],["ป",62,"000f000f000f380f7c0ffc0ffe0ffe0ffe0f7e0f3e0f3e0f3e0f3e0f3e0f3e0f3e0f3e0f3e0f3e0f3e1f3fff3ffe3ffc"],["ฬ",72,"07c21ff73fff387e783e3ffe3ffe3fde7c1efc9efcdefddefdde7ffe7ffe3ffe3ffe3f7e3f7e3f3e3e3e3e3e3e1e1c1e"],["ธ",60,"07831fff3fff7ffffc3cffe0fff8fffc00fe003f381f7c1f7c1f7c1f7c1f7c1f7c1f7c1f7c1f7c1f7fff7ffe7ffe7ff8"],["อ",66,"07e01ff87ffc7ffef83ee01fc01f801f3c1f7e1f7e1f7f1f7f1f7e1f7e1f7c1f781f781f781f781f7fff7ffe7ffe7ff8"],["ภ",69,"03f00ff81ffc3e3e3c1f3c0f1e0f0f0f1f0f1c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f7c0ffc0ffc0ffc0ffc0f780f3806"],["ม",70,"38067c0ffc0ffc0ffc0f7c0f7c0f3c0f3c0f3c0f1c0f3c0f3c0f3e0f7f8f7feffffffefffc7ffc3ffc3ffc1f7c1f380e"],["ฮ",24,"f03e3ffe7c1efe1ef81ef01ef01efffc00000000000000000000000000000000000000000000000000000702f0fefffe"],["ฮ",24,"f03e3ffe7c1efc1ef81ef01ef01efffc00000000000000001c083c4e043e0c0c0c0000000000000000000f02f0fe7ffe"],["ศ",67,"0007000f07df1ffe3ffc7ffc783ef01ef79ef7deffdeffdeffde7f9e7c1e7c1e7c1e7c1e7c1e7c1e7c1e7c1e7c1e3c1e"],["ฎ",59,"03f00ffc1ffe3e3e7c1f3f1f0f9f1f1f3e1f3e1f3e1f7e1ffe1ffe1ffe1ffc1f7c1f01df3fdf7fdf7fff7fff7f3f1e1e"],["ถ",65,"07f01ffc3ffe7ffef83ffc1f7e1f3e1f3c1f7c1f781ff81ff81ff81ff81ff81ffc1ffe1ffe1fff1fff1f7e1f7e1f1c0e"],["ฌ",81,"0f063fc77fc7f9e7f0e7f0e778e738e778e770e770e7f0e7f0e7f0e7f0e7f0e7f1e7fbffffffffffffff7fff7bef39c6"],["ฟ",61,"000f000f000f780ffccffccffccffcef7def3def3fff3fff3fff3fff3fff3f3f3f3f3f3f3f1f3e1f3e1f3e0f3c0f1c0e"]];
+      const LEARNED_KEY = 'alpr_glyph_templates';
+      const hexToBits = (h) => Array.from(h, (c) => parseInt(c, 16).toString(2).padStart(4, '0')).join('');
+      const bitsToHex = (b) => b.match(/.{4}/g).map((x) => parseInt(x, 2).toString(16)).join('');
+      const plateChars = (p) => Array.from(String(p || '').replace(/[ -]/g, ''));
+
+      function glyphFeature(mask, w, box) {
+        let x1 = box.x2, x2 = box.x1, y1 = box.y2, y2 = box.y1;
+        for (let y = box.y1; y <= box.y2; y++) {
+          for (let x = box.x1; x <= box.x2; x++) {
+            if (!mask[y * w + x]) continue;
+            x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+          }
+        }
+        const bw = x2 - x1 + 1, bh = y2 - y1 + 1;
+        if (bw < 3 || bh < 10) return null;
+        let bits = '';
+        for (let j = 0; j < 24; j++) {
+          for (let i = 0; i < 16; i++) {
+            let n = 0;
+            for (let v = 0; v < 4; v++) {
+              for (let u = 0; u < 4; u++) {
+                const x = x1 + Math.floor((i + (u + 0.5) / 4) * bw / 16);
+                const y = y1 + Math.floor((j + (v + 0.5) / 4) * bh / 24);
+                if (mask[y * w + x]) n++;
+              }
+            }
+            bits += n >= 8 ? '1' : '0';
+          }
+        }
+        return { a: Math.round(bw * 100 / bh), bits };
+      }
+
+      function matchGlyph(g, list) {
+        const best = {};
+        for (const [ch, a, bits] of list) {
+          let inter = 0, union = 0;
+          for (let i = 0; i < 384; i++) {
+            const p = g.bits[i] === '1', q = bits[i] === '1';
+            if (p && q) inter++;
+            if (p || q) union++;
+          }
+          const s = inter / Math.max(1, union) - Math.abs(g.a - a) / 200;
+          if (!(ch in best) || s > best[ch]) best[ch] = s;
+        }
+        const [top, next] = Object.entries(best).sort((p, q) => q[1] - p[1]);
+        return { ch: top[0], sure: top[1] >= 0.70 && top[1] - next[1] >= 0.06 };
+      }
+
+      // เทียบผล OCR กับตัวอักษรต้นแบบ (แก้ได้ไม่เกิน 1 ตัว และต้องให้เจ้าหน้าที่ตรวจ)
+      function applyTemplates(res, mask, w, h) {
+        const rows = segmentPlateTextRows(mask, w, h);
+        const numberRows = rows.length === 3 ? [rows[0], rows[2]] : rows.slice(0, 1);
+        const glyphs = numberRows
+          .flatMap((r) => extractCharBoxesInRow(mask, w, r.y1, r.y2).filter((b) => !b.isHyphen))
+          .map((b) => glyphFeature(mask, w, b))
+          .filter(Boolean);
+        state.lastGlyphs = glyphs;
+        state.lastRead = res.parsed.valid ? res.parsed.plate : '';
+        const chars = plateChars(res.parsed.plate);
+        if (!res.parsed.valid || glyphs.length !== chars.length) return res;
+        const list = PLATE_TEMPLATES.concat(loadJson(LEARNED_KEY, [])).map(([c, a, hex]) => [c, a, hexToBits(hex)]);
+        const known = new Set(list.map((t) => t[0]));
+        const m = glyphs.map((g) => matchGlyph(g, list));
+        const diff = chars.map((c, i) => i).filter((i) => m[i].sure && known.has(chars[i]) && m[i].ch !== chars[i]);
+        if (diff.length === 1 && /\d/.test(chars[diff[0]]) === /\d/.test(m[diff[0]].ch)) {
+          let k = -1;
+          const plate = res.parsed.plate.replace(/[^ -]/g, (c) => (++k === diff[0] ? m[diff[0]].ch : c));
+          return { ...res, parsed: { ...res.parsed, plate }, needsReview: true };
+        }
+        if (diff.length) return { ...res, needsReview: true };
+        if (m.every((x, i) => x.sure && x.ch === chars[i])) return { ...res, ocrConf: Math.max(res.ocrConf, 88) };
+        return res;
+      }
+
+      // จำรูปตัวอักษรจากเลขที่เจ้าหน้าที่ยืนยัน (ต่างจากที่อ่านได้ไม่เกิน 1 ตัว)
+      function learnGlyphs(plate) {
+        const chars = plateChars(plate), read = plateChars(state.lastRead);
+        const glyphs = state.lastGlyphs || [];
+        if (glyphs.length !== chars.length || read.length !== chars.length) return;
+        if (chars.filter((c, i) => c !== read[i]).length > 1) return;
+        const learned = loadJson(LEARNED_KEY, []);
+        chars.forEach((c, i) => {
+          learned.push([c, glyphs[i].a, bitsToHex(glyphs[i].bits)]);
+          if (learned.filter((t) => t[0] === c).length > 5) learned.splice(learned.findIndex((t) => t[0] === c), 1);
+        });
+        saveJson(LEARNED_KEY, learned);
+        state.lastGlyphs = null;
+      }
+
       function levenshtein(a, b) {
         const m = a.length, n = b.length;
         const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
@@ -4103,7 +4195,7 @@
           }
           const withoutSerial = line.replace(/[0-9]{6,}/g, '');
           const cleaned = withoutSerial.replace(/[^0-9ก-ฮ\-]/g, '');
-          if (cleaned.length >= 1) {
+          if (cleaned.length >= 1 && (/[0-9]/.test(cleaned) || !plateLines.some((p) => /[0-9]/.test(p)))) {
             plateLines.push(cleaned);
           }
         }
@@ -4111,7 +4203,13 @@
         const joined = plateLines.join('');
 
         const direct = tryMatchPlateCandidate(joined, detectedProvince, isRedPlate);
-        if (direct) return direct;
+        // เกณฑ์: ตัวอักษรที่ระบบต้องแก้ เดา หรือตัดทิ้ง รวมไม่เกิน 1 ตัว
+        const guesses = (raw, m) => {
+          const a = Array.from(raw.replace(/-/g, ''));
+          const b = Array.from(m.plate.replace(/[ -]/g, ''));
+          return Math.abs(a.length - b.length) + b.filter((c, i) => i < a.length && a[i] !== c).length;
+        };
+        if (direct && guesses(joined, direct) <= 1) return direct;
 
         const compactChars = Array.from(joined.replace(/-/g, ''));
         const startsWithDigitPrefix = compactChars.length >= 4 && /^[1-9]/.test(compactChars[0]) && THAI_CONSONANTS.includes(compactChars[1]);
@@ -4121,7 +4219,7 @@
           for (let len = Math.min(7, compactChars.length - start); len >= 3; len--) {
             const sub = compactChars.slice(start, start + len).join('');
             const match = tryMatchPlateCandidate(sub, detectedProvince, isRedPlate);
-            if (match) {
+            if (match && compactChars.length - len + guesses(sub, match) <= 1) {
               const dropped = compactChars.length - len;
               if (dropped > 0) { match.partial = true; match.score -= dropped * 6; }
               return match;
@@ -4130,9 +4228,9 @@
         }
 
         return {
-          plate: joined || 'ไม่พบข้อความชัดเจน',
+          plate: 'อ่านไม่ชัด',
           province: detectedProvince,
-          category: 'โปรดตรวจสอบและแก้ไขตัวอักษร',
+          category: 'ปรับมุมหรือระยะแล้วถ่ายใหม่ หรือกรอกเอง',
           badgeClass: '',
           valid: false,
           score: 0
@@ -4707,6 +4805,12 @@
             return;
           }
 
+          const first = boxes[0];
+          const isCut = first.x <= 2 || first.y <= 2 || first.x + first.w >= srcW - 2 || first.y + first.h >= srcH - 2;
+          if (state.mode === 'camera' && !isManualTrigger && (isCut || first.w < 180)) {
+            el.stageOverlayBadge.textContent = isCut ? 'ป้ายชิดขอบภาพ • จัดให้อยู่กลางกรอบ' : 'ป้ายเล็กเกินไป • ขยับเข้าใกล้';
+            return;
+          }
           // Step 1: Valid plate frame entered viewport -> Lock frame & save as "ภาพตัดป้าย"
           if (state.mode === 'camera') {
             state.isFrameLocked = true;
@@ -4746,9 +4850,21 @@
             return;
           }
 
-          const { prep, ocrRes, isConsistent, attemptNumber } = verifiedResult;
+          const { prep, isConsistent, attemptNumber } = verifiedResult;
+          const ocrRes = applyTemplates(verifiedResult.ocrRes, prep.binaryMask, prep.width, prep.height);
           const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = ocrRes;
           const { quadInfo } = prep;
+          // อ่านจังหวัดซ้ำเฉพาะแถบล่างของป้าย (ขยาย 3 เท่า)
+          if (parsed.valid && !parsed.province) {
+            const bandH = Math.round(rawCrop.height * 0.42);
+            const band = document.createElement('canvas');
+            band.width = rawCrop.width * 3;
+            band.height = bandH * 3;
+            band.getContext('2d').drawImage(rawCrop, 0, rawCrop.height - bandH, rawCrop.width, bandH, 0, 0, band.width, band.height);
+            await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
+            const provRes = await state.tesseractWorker.recognize(band);
+            parsed.province = matchThaiProvince(provRes?.data?.text || '') || '';
+          }
 
           // If camera frame still did not achieve a valid match after all 3 rectification retries, unlock & scan next frame
           if (state.mode === 'camera' && !isManualTrigger && (!parsed.valid || !isConsistent)) {
@@ -4844,7 +4960,8 @@
             }
             const awaitingVote = !confirmed && state.mode === 'camera' && state.settings.autoSave === 'auto';
             if (awaitingVote) el.stageOverlayBadge.textContent = `อ่านได้ ${parsed.plate} • รอยืนยันอีก 1 ครั้ง`;
-            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && isConsistent && confirmed && combinedConf >= 78) {
+            if (ocrRes.needsReview && !awaitingVote) el.stageOverlayBadge.textContent = `โปรดตรวจตัวอักษรก่อนบันทึก: ${parsed.plate}`;
+            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && isConsistent && confirmed && parsed.province && !ocrRes.needsReview && combinedConf >= 78) {
               const lastTs = state.recentAutoSaved.get(parsed.plate) || 0;
               if (Date.now() - lastTs > 60000) {
                 state.recentAutoSaved.set(parsed.plate, Date.now());
@@ -5215,6 +5332,7 @@
           };
 
           state.logs.unshift(record);
+          if (record.source !== 'กล้องสด (อัตโนมัติ)') learnGlyphs(plate);
           if (state.logs.length > 300) state.logs.length = 300;
           saveJson(STORAGE_KEYS.LOGS, state.logs);
 
