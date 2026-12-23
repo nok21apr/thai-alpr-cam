@@ -18,10 +18,12 @@
 
   <style>
     :root {
+      /* Tier 1: Primitive Tokens */
       --raw-slate-950: #0b0f12;
       --raw-slate-900: #0f1417;
       --raw-slate-850: #161d22;
       --raw-slate-800: #1e272e;
+      --raw-slate-750: #1c262d;
       --raw-slate-400: #94a3b8;
       --raw-slate-200: #e2e8f0;
       --raw-slate-100: #f4f6f8;
@@ -32,6 +34,7 @@
       --raw-rose-400: #fb7185;
       --raw-emerald-400: #34d399;
 
+      /* Tier 2: Semantic Tokens (Perpetuity Theme) */
       --ui-bg: var(--raw-slate-900);
       --ui-surface: var(--raw-slate-850);
       --ui-surface-elevated: var(--raw-slate-800);
@@ -48,11 +51,23 @@
       --modal-overlay: rgba(8, 12, 15, 0.84);
       --modal-bg: var(--raw-slate-850);
       --modal-border: rgba(255, 255, 255, 0.14);
-      --toast-bg: #1c262d;
+      --toast-bg: var(--raw-slate-750);
       --toast-text: var(--raw-slate-100);
       --success: var(--raw-emerald-400);
       --warning: var(--raw-amber-400);
       --danger: var(--raw-rose-400);
+
+      /* Tier 3: Component Tokens */
+      --card-bg: var(--ui-surface);
+      --card-border: var(--ui-border);
+      --btn-primary-bg: var(--ui-accent);
+      --btn-primary-text: var(--ui-accent-contrast);
+      --btn-secondary-bg: var(--ui-surface-elevated);
+      --btn-secondary-text: var(--ui-text-main);
+      --stage-bg: var(--raw-slate-950);
+      --badge-plate-bg: #f8fafc;
+      --badge-plate-text: #0f172a;
+      --badge-plate-border: #1e293b;
 
       --radius-sm: 8px;
       --radius-md: 12px;
@@ -61,6 +76,7 @@
       --shadow-card: 0 8px 24px rgba(4, 8, 12, 0.35);
       --font-sans: -apple-system, BlinkMacSystemFont, "Sarabun", "Noto Sans Thai", "Segoe UI", Roboto, sans-serif;
       --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-modal: cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     [hidden] {
@@ -115,6 +131,20 @@
       50% { opacity: 0.75; transform: scale(1.08); }
     }
 
+    @keyframes spinIcon {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes modalSlideIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .is-spinning svg {
+      animation: spinIcon 0.85s linear infinite;
+    }
+
     /* Top App Header */
     .app-header {
       position: sticky;
@@ -134,7 +164,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      min-height: 40px;
+      min-height: 44px;
     }
 
     .brand-group {
@@ -186,7 +216,16 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .brand-icon-glow, .icon-brackets, .icon-laser-beam { animation: none !important; }
+      .brand-icon-glow,
+      .icon-brackets,
+      .icon-laser-beam,
+      .is-spinning svg,
+      .modal-card {
+        animation: none !important;
+      }
+      .btn, .icon-btn, .mini-btn, .toast {
+        transition: none !important;
+      }
     }
 
     .brand-text-col {
@@ -198,7 +237,8 @@
     .brand-title {
       font-size: 1.02rem;
       font-weight: 800;
-      line-height: 1.25;
+      line-height: 1.3;
+      padding-block: 1px;
       margin: 0;
       white-space: nowrap;
       overflow: hidden;
@@ -209,9 +249,9 @@
     }
 
     .brand-subtitle {
-      font-size: 0.68rem;
+      font-size: 0.72rem;
       color: var(--ui-text-muted);
-      line-height: 1.2;
+      line-height: 1.25;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -229,9 +269,9 @@
     }
 
     .icon-btn {
-      width: 42px;
-      height: 42px;
-      min-width: 42px;
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
       border-radius: var(--radius-md);
       border: 1px solid var(--ui-border);
       background: var(--ui-surface);
@@ -243,7 +283,7 @@
       transition: transform 0.14s var(--ease-spring), background-color 0.15s;
     }
 
-    .icon-btn:active { transform: scale(0.96); }
+    .icon-btn:active { transform: scale(0.97); }
 
     /* 3-Card Bento Grid */
     .bento-grid {
@@ -286,8 +326,8 @@
     }
 
     .bento-card {
-      background: var(--ui-surface);
-      border: 1px solid var(--ui-border);
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
       border-radius: var(--radius-lg);
       padding: 12px;
       box-shadow: var(--shadow-card);
@@ -307,7 +347,7 @@
     }
 
     .card-title {
-      font-size: 0.92rem;
+      font-size: 0.95rem;
       font-weight: 700;
       line-height: 1.35;
       margin: 0;
@@ -327,7 +367,7 @@
       gap: 5px;
       padding: 3px 9px;
       border-radius: var(--radius-pill);
-      font-size: 0.72rem;
+      font-size: 0.74rem;
       font-weight: 600;
       line-height: 1.35;
       background: var(--input-bg);
@@ -361,13 +401,13 @@
     }
 
     .mode-btn {
-      min-height: 40px;
+      min-height: 44px;
       border: none;
       border-radius: 9px;
       background: transparent;
       color: var(--ui-text-muted);
       font-family: inherit;
-      font-size: 0.85rem;
+      font-size: 0.86rem;
       font-weight: 600;
       line-height: 1.35;
       cursor: pointer;
@@ -379,8 +419,8 @@
     }
 
     .mode-btn.active {
-      background: var(--ui-accent);
-      color: var(--ui-accent-contrast);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
       font-weight: 700;
     }
 
@@ -388,7 +428,7 @@
       position: relative;
       width: 100%;
       height: 215px;
-      background: var(--raw-slate-950);
+      background: var(--stage-bg);
       border-radius: var(--radius-md);
       border: 1px solid var(--ui-border);
       overflow: hidden;
@@ -403,12 +443,13 @@
     @media (orientation: landscape) and (max-height: 540px) {
       .app-header { padding: 4px 12px; }
       .brand-icon-wrap { width: 32px; height: 32px; }
+      .icon-btn { width: 40px; height: 40px; min-width: 40px; }
       .bento-card { padding: 9px 10px; }
       .mode-switch { margin-bottom: 6px; }
-      .mode-btn { min-height: 36px; font-size: 0.82rem; }
+      .mode-btn { min-height: 38px; font-size: 0.82rem; }
       .stage-box { height: 155px; }
-      .btn { min-height: 38px; padding: 6px 10px; font-size: 0.84rem; }
-      .text-input { min-height: 38px; padding: 6px 10px; font-size: 0.9rem; }
+      .btn { min-height: 40px; padding: 6px 10px; font-size: 0.84rem; }
+      .text-input { min-height: 40px; padding: 6px 10px; font-size: 0.9rem; }
       .crop-thumb { height: 40px; }
       .plate-badge-box { padding: 4px 10px; min-width: 128px; }
       .plate-number-text { font-size: 1.2rem; }
@@ -435,7 +476,7 @@
       text-align: center;
       padding: 12px;
       color: var(--ui-text-muted);
-      font-size: 0.84rem;
+      font-size: 0.86rem;
       line-height: 1.5;
       max-width: 280px;
     }
@@ -445,11 +486,11 @@
       top: 6px;
       left: 6px;
       z-index: 5;
-      background: rgba(11, 15, 18, 0.86);
+      background: rgba(11, 15, 18, 0.88);
       border: 1px solid rgba(255, 255, 255, 0.15);
       border-radius: var(--radius-pill);
       padding: 3px 9px;
-      font-size: 0.72rem;
+      font-size: 0.74rem;
       font-weight: 600;
       color: var(--ui-text-sub);
     }
@@ -466,12 +507,12 @@
     }
 
     .btn {
-      min-height: 44px;
+      min-height: 46px;
       padding: 8px 12px;
       border-radius: var(--radius-md);
       border: 1px solid var(--ui-border);
       font-family: inherit;
-      font-size: 0.86rem;
+      font-size: 0.88rem;
       font-weight: 700;
       line-height: 1.35;
       cursor: pointer;
@@ -486,14 +527,14 @@
     .btn:disabled { opacity: 0.48; cursor: not-allowed; }
 
     .btn-primary {
-      background: var(--ui-accent);
-      color: var(--ui-accent-contrast);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
       border-color: transparent;
     }
 
     .btn-secondary {
-      background: var(--ui-surface-elevated);
-      color: var(--ui-text-main);
+      background: var(--btn-secondary-bg);
+      color: var(--btn-secondary-text);
     }
 
     .btn-torch-on {
@@ -522,14 +563,14 @@
     }
 
     .plate-badge-box {
-      background: #f8fafc;
-      color: #0f172a;
-      border: 3px solid #1e293b;
+      background: var(--badge-plate-bg);
+      color: var(--badge-plate-text);
+      border: 3px solid var(--badge-plate-border);
       border-radius: 10px;
       padding: 5px 12px;
-      min-width: 144px;
+      min-width: min(144px, 100%);
       text-align: center;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
     }
 
     .plate-badge-box.truck {
@@ -554,7 +595,7 @@
     }
 
     .plate-province-text {
-      font-size: 0.78rem;
+      font-size: 0.8rem;
       font-weight: 700;
       line-height: 1.35;
       color: #334155;
@@ -564,10 +605,10 @@
     .plate-badge-box.red-plate .plate-province-text { color: #fee2e2; }
 
     .plate-category-tag {
-      font-size: 0.68rem;
+      font-size: 0.7rem;
       font-weight: 600;
       line-height: 1.3;
-      opacity: 0.85;
+      opacity: 0.88;
       display: block;
     }
 
@@ -585,15 +626,15 @@
     }
 
     .crop-thumb-label {
-      font-size: 0.68rem;
+      font-size: 0.7rem;
       color: var(--ui-text-muted);
-      line-height: 1.25;
+      line-height: 1.3;
     }
 
     .crop-thumb {
       height: 46px;
       width: auto;
-      max-width: 125px;
+      max-width: 120px;
       border-radius: 6px;
       border: 1px solid var(--ui-border);
       background: #090d10;
@@ -618,31 +659,31 @@
     }
 
     .field-label {
-      font-size: 0.75rem;
+      font-size: 0.78rem;
       font-weight: 600;
       color: var(--ui-text-sub);
-      line-height: 1.35;
+      line-height: 1.4;
     }
 
     .text-input, .select-input {
       width: 100%;
-      min-height: 42px;
+      min-height: 44px;
       padding: 7px 10px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--input-border);
       background: var(--input-bg);
       color: var(--input-text);
       font-family: inherit;
-      font-size: 0.94rem;
+      font-size: 0.95rem;
       font-weight: 600;
-      line-height: 1.4;
+      line-height: 1.45;
     }
 
     .meta-metrics {
       display: flex;
       flex-wrap: wrap;
       gap: 5px;
-      font-size: 0.72rem;
+      font-size: 0.74rem;
       color: var(--ui-text-muted);
       font-variant-numeric: tabular-nums;
     }
@@ -708,16 +749,16 @@
     }
 
     .log-sub {
-      font-size: 0.75rem;
+      font-size: 0.76rem;
       color: var(--ui-text-muted);
-      line-height: 1.4;
+      line-height: 1.45;
       font-variant-numeric: tabular-nums;
     }
 
     .sync-tag {
-      font-size: 0.68rem;
+      font-size: 0.7rem;
       font-weight: 700;
-      padding: 2px 6px;
+      padding: 2px 7px;
       border-radius: var(--radius-pill);
       background: rgba(52, 211, 153, 0.14);
       color: var(--success);
@@ -731,9 +772,9 @@
     }
 
     .mini-btn {
-      min-width: 38px;
-      min-height: 38px;
-      border-radius: 8px;
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: 9px;
       border: 1px solid var(--ui-border);
       background: var(--input-bg);
       color: var(--ui-text-sub);
@@ -741,13 +782,18 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      transition: transform 0.14s var(--ease-spring), background-color 0.15s;
     }
+
+    .mini-btn:active:not(:disabled) { transform: scale(0.96); }
+    .mini-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
     .empty-state {
       text-align: center;
       padding: 22px 14px;
       color: var(--ui-text-muted);
-      font-size: 0.86rem;
+      font-size: 0.88rem;
+      line-height: 1.55;
       border: 1px dashed var(--ui-border);
       border-radius: var(--radius-md);
       grid-column: 1 / -1;
@@ -775,6 +821,7 @@
       box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
       display: grid;
       gap: 12px;
+      animation: modalSlideIn 0.2s var(--ease-modal);
     }
 
     .modal-title {
@@ -789,6 +836,7 @@
       justify-content: flex-end;
       gap: 8px;
       margin-top: 4px;
+      flex-wrap: wrap;
     }
 
     .toast {
@@ -802,9 +850,9 @@
       border: 1px solid rgba(45, 212, 191, 0.4);
       border-radius: var(--radius-pill);
       padding: 9px 16px;
-      font-size: 0.85rem;
+      font-size: 0.86rem;
       font-weight: 600;
-      line-height: 1.4;
+      line-height: 1.45;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       opacity: 0;
       pointer-events: none;
@@ -929,14 +977,14 @@
     </section>
 
     <!-- BENTO CARD 2: Recognized Plate Result & Quick Save -->
-    <section class="bento-card bento-result" aria-labelledby="resultHeading" aria-live="polite">
+    <section class="bento-card bento-result" aria-labelledby="resultHeading">
       <div class="card-header">
         <h2 class="card-title" id="resultHeading">ผลการอ่านป้ายและบันทึก</h2>
       </div>
 
       <div class="result-body">
         <div class="plate-display-row">
-          <div class="plate-badge-box" id="plateBadgeBox">
+          <div class="plate-badge-box" id="plateBadgeBox" aria-live="polite">
             <span class="plate-number-text" id="detectedPlateText">— —</span>
             <span class="plate-province-text" id="detectedProvinceText">จังหวัด: —</span>
             <span class="plate-category-tag" id="detectedPlateType">รอการตรวจจับป้าย</span>
@@ -960,7 +1008,7 @@
           <span class="meta-pill" id="metaLatency">เวลา: —</span>
         </div>
 
-        <form id="savePlateForm" style="display:grid; gap:7px;">
+        <form id="savePlateForm" style="display:grid; gap:7px;" novalidate>
           <div class="verify-grid">
             <div class="field-group">
               <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ (ตรวจสอบ/แก้ไข)</label>
@@ -972,6 +1020,7 @@
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
+                maxlength="24"
               />
             </div>
             <div class="field-group">
@@ -983,6 +1032,7 @@
                 list="thaiProvincesList"
                 placeholder="เช่น กรุงเทพมหานคร, ปัตตานี"
                 autocomplete="off"
+                maxlength="40"
               />
               <datalist id="thaiProvincesList"></datalist>
             </div>
@@ -1037,7 +1087,7 @@
 
       <div class="field-group">
         <label class="field-label" for="checkpointInput">จุดตรวจ / ประตูทางเข้า (Checkpoint)</label>
-        <input type="text" id="checkpointInput" class="text-input" placeholder="เช่น Gate-1" />
+        <input type="text" id="checkpointInput" class="text-input" placeholder="เช่น Gate-1" maxlength="40" />
       </div>
 
       <div class="field-group">
@@ -1062,17 +1112,17 @@
 
       <div class="field-group">
         <label class="field-label" for="adminEditPlateInput">เลขทะเบียนรถ</label>
-        <input type="text" id="adminEditPlateInput" class="text-input" />
+        <input type="text" id="adminEditPlateInput" class="text-input" maxlength="24" />
       </div>
 
       <div class="field-group">
         <label class="field-label" for="adminEditProvinceInput">จังหวัด</label>
-        <input type="text" id="adminEditProvinceInput" class="text-input" list="thaiProvincesList" />
+        <input type="text" id="adminEditProvinceInput" class="text-input" list="thaiProvincesList" maxlength="40" />
       </div>
 
       <div class="field-group">
         <label class="field-label" for="adminPinInput">รหัสผ่านผู้ดูแล (ตรวจสอบกับ Google Apps Script)</label>
-        <input type="password" id="adminPinInput" class="text-input" inputmode="numeric" placeholder="กรอกรหัส Admin PIN" />
+        <input type="password" id="adminPinInput" class="text-input" inputmode="numeric" placeholder="กรอกรหัส Admin PIN" autocomplete="off" />
       </div>
 
       <div class="modal-footer">
@@ -1183,6 +1233,7 @@
         scanTimerId: null,
         autoSyncTimerId: null,
         isAnalyzing: false,
+        isSaving: false,
         isSyncingNow: false,
         emptyCamFrames: 0,
         activeObjectUrl: null,
@@ -1190,10 +1241,17 @@
         lastRenderGeometry: null,
         recentAutoSaved: new Map(),
         editingRecordId: null,
+        lastModalTrigger: null,
         deferredInstallPrompt: null,
         settings: loadSettings(),
         logs: loadJson(STORAGE_KEYS.LOGS, []),
         syncQueue: loadJson(STORAGE_KEYS.QUEUE, [])
+      };
+
+      // Reusable offscreen scratch canvases to minimize mobile GC overhead
+      const scratch = {
+        yoloCanvas: document.createElement('canvas'),
+        rawCropCanvas: document.createElement('canvas')
       };
 
       const el = {
@@ -1231,6 +1289,7 @@
         manualPlateInput: document.getElementById('manualPlateInput'),
         manualProvinceInput: document.getElementById('manualProvinceInput'),
         thaiProvincesList: document.getElementById('thaiProvincesList'),
+        btnSavePlate: document.getElementById('btnSavePlate'),
         logCount: document.getElementById('logCount'),
         btnSyncNow: document.getElementById('btnSyncNow'),
         btnExportCsv: document.getElementById('btnExportCsv'),
@@ -1254,7 +1313,7 @@
       };
 
       /* ========================================================================
-         3. STORAGE, VIEWPORT & UI HELPERS
+         3. STORAGE, VIEWPORT, MODAL ACCESSIBILITY & UI HELPERS
          ======================================================================== */
       function loadJson(key, fallback) {
         try {
@@ -1287,6 +1346,20 @@
         toastTimer = setTimeout(() => el.toastEl.classList.remove('show'), 3200);
       }
 
+      function triggerHaptic(ms = 30) {
+        try {
+          if (navigator.vibrate) navigator.vibrate(ms);
+        } catch {}
+      }
+
+      function withTimeout(promise, ms, label = 'Timeout') {
+        let timer;
+        const timeoutPromise = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(label)), ms);
+        });
+        return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+      }
+
       function escapeHtml(str) {
         return String(str ?? '')
           .replace(/&/g, '&amp;')
@@ -1317,13 +1390,37 @@
         const w = window.innerWidth;
         const h = window.innerHeight;
         const isLandscape = w > h;
+        const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
         const root = document.documentElement;
+        root.classList.toggle('is-phone', w <= 700);
+        root.classList.toggle('is-tablet', w > 700 && w <= 1050);
+        root.classList.toggle('is-desktop', w > 1050);
         root.classList.toggle('is-landscape', isLandscape);
         root.classList.toggle('is-portrait', !isLandscape);
         root.classList.toggle('is-compact-height', isLandscape && h <= 540);
+        root.classList.toggle('is-touch', isTouch);
         if (state.lastRenderGeometry) {
           const { srcW, srcH, boxes, plateQuads, charPolys, provincePolys } = state.lastRenderGeometry;
           drawBoundingPolygons(srcW, srcH, boxes, plateQuads, charPolys, provincePolys);
+        }
+      }
+
+      function openModal(modalEl, initialFocusEl = null) {
+        state.lastModalTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        modalEl.hidden = false;
+        if (initialFocusEl) {
+          requestAnimationFrame(() => initialFocusEl.focus());
+        }
+      }
+
+      function closeAllModals() {
+        const wasOpen = !el.settingsModal.hidden || !el.adminActionModal.hidden || !el.iosInstallModal.hidden;
+        el.settingsModal.hidden = true;
+        el.adminActionModal.hidden = true;
+        el.iosInstallModal.hidden = true;
+        if (wasOpen && state.lastModalTrigger && typeof state.lastModalTrigger.focus === 'function') {
+          state.lastModalTrigger.focus();
+          state.lastModalTrigger = null;
         }
       }
 
@@ -1454,7 +1551,7 @@
         }
         const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
         if (isIos) {
-          el.iosInstallModal.hidden = false;
+          openModal(el.iosInstallModal, el.btnCloseIosInstall);
         } else {
           showToast('เปิดเมนูเบราว์เซอร์ (⋮) แล้วเลือก "ติดตั้งแอป" หรือ "เพิ่มลงหน้าจอหลัก"');
         }
@@ -1484,8 +1581,21 @@
                 executionProviders: ['wasm'],
                 graphOptimizationLevel: 'all'
               });
+
+              // Auto-detect input resolution from ONNX model metadata (e.g. 640, 416, 320)
+              try {
+                const inName = session.inputNames[0];
+                const meta = session.inputMetadata && session.inputMetadata[inName];
+                const dims = meta && meta.dimensions;
+                if (Array.isArray(dims) && dims.length === 4 && typeof dims[2] === 'number' && dims[2] >= 160 && dims[2] <= 1280) {
+                  state.ortInputSize = dims[2];
+                }
+              } catch {}
+
               state.ortSession = session;
-              state.ortModelSource = url.startsWith('./') ? 'YOLOv8 best.onnx' : 'GitHub best.onnx';
+              state.ortModelSource = url.startsWith('./')
+                ? `YOLOv8 best.onnx (${state.ortInputSize})`
+                : `GitHub best.onnx (${state.ortInputSize})`;
               break;
             } catch (err) {
               state.ortLastError = String(err.message || err);
@@ -1538,8 +1648,12 @@
       async function detectPlateRegions(sourceEl, srcW, srcH, mode) {
         if (state.ortSession) {
           try {
-            const yoloConf = mode === 'camera' ? 0.30 : 0.16;
-            const yoloBoxes = await runYoloOnnx(sourceEl, srcW, srcH, yoloConf);
+            const yoloConf = mode === 'camera' ? 0.28 : 0.16;
+            const yoloBoxes = await withTimeout(
+              runYoloOnnx(sourceEl, srcW, srcH, yoloConf),
+              8000,
+              'YOLO inference timeout'
+            );
             if (yoloBoxes.length > 0) {
               return { boxes: yoloBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             }
@@ -1562,7 +1676,7 @@
 
       async function runYoloOnnx(sourceEl, srcW, srcH, confThreshold = 0.28) {
         const INPUT_SIZE = state.ortInputSize || 640;
-        const prepCanvas = document.createElement('canvas');
+        const prepCanvas = scratch.yoloCanvas;
         prepCanvas.width = INPUT_SIZE;
         prepCanvas.height = INPUT_SIZE;
         const pctx = prepCanvas.getContext('2d', { willReadFrequently: true });
@@ -1595,14 +1709,20 @@
         const dims = outTensor.dims;
         const data = outTensor.data;
 
+        // Detect tensor-wide whether confidence scores are raw logits or already sigmoided
+        let needsSigmoid = false;
+        const probeLimit = Math.min(data.length, 4096);
+        for (let i = 4; i < probeLimit; i++) {
+          if (data[i] < -0.02 || data[i] > 1.02) {
+            needsSigmoid = true;
+            break;
+          }
+        }
+        const parseScore = (rawVal) => (needsSigmoid ? sigmoid(rawVal) : rawVal);
+
         const candidates = [];
 
-        const parseScore = (rawVal) => {
-          if (rawVal < 0 || rawVal > 1) return sigmoid(rawVal);
-          return rawVal;
-        };
-
-        const pushCandidate = (rawCx, rawCy, rawBw, rawBh, conf, isCornerFormat = false) => {
+        const pushCandidate = (rawCx, rawCy, rawBw, rawBh, conf, classId = 0, isCornerFormat = false) => {
           const isNormalized = Math.max(Math.abs(rawBw), Math.abs(rawBh), Math.abs(rawCx)) <= 1.5;
           const mult = isNormalized ? INPUT_SIZE : 1;
 
@@ -1623,8 +1743,8 @@
             w = c / scale;
             h = d / scale;
           }
-          if (w > 14 && h > 14) {
-            candidates.push({ x: x1, y: y1, w, h, conf });
+          if (w > 12 && h > 12) {
+            candidates.push({ x: x1, y: y1, w, h, conf, classId });
           }
         };
 
@@ -1633,9 +1753,13 @@
           const anchors = dims[2];
           for (let a = 0; a < anchors; a++) {
             let maxConf = 0;
+            let bestCls = 0;
             for (let c = 4; c < channels; c++) {
               const score = parseScore(data[c * anchors + a]);
-              if (score > maxConf) maxConf = score;
+              if (score > maxConf) {
+                maxConf = score;
+                bestCls = c - 4;
+              }
             }
             if (maxConf < confThreshold) continue;
             pushCandidate(
@@ -1644,6 +1768,7 @@
               data[2 * anchors + a],
               data[3 * anchors + a],
               maxConf,
+              bestCls,
               false
             );
           }
@@ -1655,15 +1780,20 @@
             if (cols === 6) {
               const conf = parseScore(data[off + 4]);
               if (conf < confThreshold) continue;
-              pushCandidate(data[off], data[off + 1], data[off + 2], data[off + 3], conf, true);
+              const cls = Math.round(data[off + 5] || 0);
+              pushCandidate(data[off], data[off + 1], data[off + 2], data[off + 3], conf, cls, true);
             } else if (cols >= 5) {
               let maxConf = 0;
+              let bestCls = 0;
               for (let c = 4; c < cols; c++) {
                 const sc = parseScore(data[off + c]);
-                if (sc > maxConf) maxConf = sc;
+                if (sc > maxConf) {
+                  maxConf = sc;
+                  bestCls = c - 4;
+                }
               }
               if (maxConf < confThreshold) continue;
-              pushCandidate(data[off], data[off + 1], data[off + 2], data[off + 3], maxConf, false);
+              pushCandidate(data[off], data[off + 1], data[off + 2], data[off + 3], maxConf, bestCls, false);
             }
           }
         }
@@ -1671,8 +1801,23 @@
         const nmsBoxes = nonMaxSuppression(candidates, 0.45);
         if (nmsBoxes.length === 0) return [];
 
-        const widePlates = nmsBoxes.filter((b) => b.w >= srcW * 0.14 && (b.w / b.h) >= 1.0 && (b.w / b.h) <= 4.5);
+        const frameArea = srcW * srcH;
+        const widePlates = nmsBoxes.filter((b) => {
+          const ratio = b.w / Math.max(1, b.h);
+          const areaRatio = (b.w * b.h) / Math.max(1, frameArea);
+          return b.w >= srcW * 0.06 && ratio >= 1.0 && ratio <= 4.5 && areaRatio <= 0.65;
+        });
+
         if (widePlates.length > 0) {
+          // Prefer plate-proportioned boxes (~1.35 to 2.6 aspect ratio) over full-vehicle boxes
+          widePlates.sort((a, b) => {
+            const rA = a.w / Math.max(1, a.h);
+            const rB = b.w / Math.max(1, b.h);
+            const fitA = (rA >= 1.25 && rA <= 2.8) ? 1.15 : 1.0;
+            const fitB = (rB >= 1.25 && rB <= 2.8) ? 1.15 : 1.0;
+            return (b.conf * fitB) - (a.conf * fitA);
+          });
+
           return widePlates.map((box) => {
             const padW = box.w * 0.035;
             const padH = box.h * 0.045;
@@ -1684,6 +1829,7 @@
           });
         }
 
+        // Fallback if YOLO detects individual character boxes (>= 3 glyphs)
         if (nmsBoxes.length >= 3) {
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, confSum = 0;
           for (const b of nmsBoxes) {
@@ -1802,9 +1948,9 @@
             const rectangularity = brightPixels / Math.max(1, bw * bh);
 
             if (
-              bw >= workW * 0.28 &&
+              bw >= workW * 0.24 &&
               bw <= workW * 0.96 &&
-              bh >= workH * 0.16 &&
+              bh >= workH * 0.14 &&
               bh <= workH * 0.94 &&
               ratio >= 1.02 &&
               ratio <= 3.8 &&
@@ -3877,31 +4023,44 @@
           }
         }
 
-        await state.tesseractWorker.setParameters({
-          tessedit_pageseg_mode: '6',
-          tessedit_char_whitelist: ''
-        });
-        const binFullRes = await state.tesseractWorker.recognize(binCanvas);
-        const p2 = parseAndClassifyThaiPlate(binFullRes?.data?.text || '', isRedPlate, sharedProvince);
-        if (!sharedProvince && p2.province) sharedProvince = p2.province;
-        candidates.push({
-          parsed: p2,
-          ocrConf: Number(binFullRes?.data?.confidence || 80),
-          bonus: p2.valid ? 6 : 0,
-          unitBoxes: detectedUnitBoxes,
-          provinceBoxes: detectedProvinceBoxes
-        });
+        const topRowCand = candidates[0];
+        const isHighConfComplete = Boolean(
+          topRowCand &&
+          topRowCand.parsed.valid &&
+          (topRowCand.parsed.province || sharedProvince) &&
+          topRowCand.ocrConf >= 84
+        );
 
-        const grayFullRes = await state.tesseractWorker.recognize(grayCanvas);
-        const p3 = parseAndClassifyThaiPlate(grayFullRes?.data?.text || '', isRedPlate, sharedProvince);
-        if (!sharedProvince && p3.province) sharedProvince = p3.province;
-        candidates.push({
-          parsed: p3,
-          ocrConf: Number(grayFullRes?.data?.confidence || 75),
-          bonus: p3.valid ? 4 : 0,
-          unitBoxes: detectedUnitBoxes,
-          provinceBoxes: detectedProvinceBoxes
-        });
+        // Run full-plate fallback OCR only when row segmentation needs verification or province recovery
+        if (!isHighConfComplete) {
+          await state.tesseractWorker.setParameters({
+            tessedit_pageseg_mode: '6',
+            tessedit_char_whitelist: ''
+          });
+          const binFullRes = await state.tesseractWorker.recognize(binCanvas);
+          const p2 = parseAndClassifyThaiPlate(binFullRes?.data?.text || '', isRedPlate, sharedProvince);
+          if (!sharedProvince && p2.province) sharedProvince = p2.province;
+          candidates.push({
+            parsed: p2,
+            ocrConf: Number(binFullRes?.data?.confidence || 80),
+            bonus: p2.valid ? 6 : 0,
+            unitBoxes: detectedUnitBoxes,
+            provinceBoxes: detectedProvinceBoxes
+          });
+
+          if (!p2.valid || !sharedProvince) {
+            const grayFullRes = await state.tesseractWorker.recognize(grayCanvas);
+            const p3 = parseAndClassifyThaiPlate(grayFullRes?.data?.text || '', isRedPlate, sharedProvince);
+            if (!sharedProvince && p3.province) sharedProvince = p3.province;
+            candidates.push({
+              parsed: p3,
+              ocrConf: Number(grayFullRes?.data?.confidence || 75),
+              bonus: p3.valid ? 4 : 0,
+              unitBoxes: detectedUnitBoxes,
+              provinceBoxes: detectedProvinceBoxes
+            });
+          }
+        }
 
         for (const c of candidates) {
           if (!c.parsed.province && sharedProvince) {
@@ -3958,7 +4117,7 @@
           }
 
           const bestBox = boxes[0];
-          const rawCrop = document.createElement('canvas');
+          const rawCrop = scratch.rawCropCanvas;
           rawCrop.width = bestBox.w;
           rawCrop.height = bestBox.h;
           rawCrop.getContext('2d').drawImage(
@@ -3991,7 +4150,11 @@
             return;
           }
 
-          const bestResult = await runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate);
+          const bestResult = await withTimeout(
+            runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate),
+            12000,
+            'OCR timeout'
+          );
           const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = bestResult;
 
           if (!isYoloConfirmed && !parsed.province && (!parsed.valid || ocrConf < 74)) {
@@ -4330,41 +4493,66 @@
         return String(raw || '')
           .trim()
           .toUpperCase()
+          .replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)))
+          .replace(/\s*-\s*/g, '-')
           .replace(/\s+/g, ' ')
           .replace(/[^0-9A-Zก-ฮ\- ]/g, '');
       }
 
+      function buildRecordDedupeKey(rec) {
+        const tsSec = String(rec.timestamp || '').slice(0, 19);
+        const plateKey = sanitizePlateInput(rec.plate).replace(/\s+/g, '');
+        const cpKey = String(rec.checkpoint || '').trim();
+        return `${tsSec}|${plateKey}|${cpKey}`;
+      }
+
       async function recordPlateEntry(plateRaw, provinceRaw, category, confidence, sourceMode) {
+        if (state.isSaving) return;
+
         const plate = sanitizePlateInput(plateRaw);
-        const province = String(provinceRaw || '').trim();
+        const rawProvince = String(provinceRaw || '').trim();
+        const province = rawProvince ? (matchThaiProvince(rawProvince) || rawProvince) : '';
+
         if (!plate) {
           showToast('กรุณาระบุเลขทะเบียนรถก่อนบันทึก');
           el.manualPlateInput.focus();
           return;
         }
 
-        const record = {
-          id: 'alpr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          timestamp: new Date().toISOString(),
-          plate,
-          province,
-          category: category || inferCategoryFromPlate(plate),
-          confidence: Number(confidence || 100),
-          checkpoint: state.settings.checkpoint,
-          source: sourceMode || 'บันทึกด้วยตนเอง',
-          synced: false
-        };
+        state.isSaving = true;
+        const originalBtnText = el.btnSavePlate.textContent;
+        el.btnSavePlate.disabled = true;
+        el.btnSavePlate.textContent = 'กำลังบันทึก...';
 
-        state.logs.unshift(record);
-        if (state.logs.length > 300) state.logs.length = 300;
-        saveJson(STORAGE_KEYS.LOGS, state.logs);
+        try {
+          const record = {
+            id: 'alpr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            timestamp: new Date().toISOString(),
+            plate,
+            province,
+            category: category || inferCategoryFromPlate(plate),
+            confidence: Number(confidence || 100),
+            checkpoint: state.settings.checkpoint,
+            source: sourceMode || 'บันทึกด้วยตนเอง',
+            synced: false
+          };
 
-        state.syncQueue.push({ action: 'create', record });
-        saveJson(STORAGE_KEYS.QUEUE, state.syncQueue);
+          state.logs.unshift(record);
+          if (state.logs.length > 300) state.logs.length = 300;
+          saveJson(STORAGE_KEYS.LOGS, state.logs);
 
-        renderLogs();
-        showToast(`บันทึกทะเบียน ${plate}${province ? ' (' + province + ')' : ''} เรียบร้อย`);
-        flushSyncQueue();
+          state.syncQueue.push({ action: 'create', record });
+          saveJson(STORAGE_KEYS.QUEUE, state.syncQueue);
+
+          renderLogs();
+          triggerHaptic(35);
+          showToast(`บันทึกทะเบียน ${plate}${province ? ' (' + province + ')' : ''} เรียบร้อย`);
+          flushSyncQueue();
+        } finally {
+          state.isSaving = false;
+          el.btnSavePlate.disabled = false;
+          el.btnSavePlate.textContent = originalBtnText;
+        }
       }
 
       function inferCategoryFromPlate(plate) {
@@ -4396,7 +4584,10 @@
             }
 
             const target = state.logs.find((l) => l.id === item.record.id);
-            if (target) target.synced = true;
+            if (target) {
+              target.synced = true;
+              if (resJson && resJson.id) target.id = String(resJson.id);
+            }
 
             state.syncQueue.shift();
             saveJson(STORAGE_KEYS.LOGS, state.logs);
@@ -4415,6 +4606,9 @@
           return;
         }
         state.isSyncingNow = true;
+        el.btnSyncNow.classList.add('is-spinning');
+        el.btnSyncNow.disabled = true;
+
         try {
           await flushSyncQueue();
 
@@ -4427,7 +4621,10 @@
           const json = await resp.json();
 
           if (Array.isArray(json.records)) {
-            const pendingMap = new Map(state.logs.filter((l) => !l.synced).map((l) => [l.id, l]));
+            const pendingRecords = state.logs.filter((l) => !l.synced);
+            const seenIds = new Set(pendingRecords.map((l) => l.id));
+            const seenComposite = new Set(pendingRecords.map(buildRecordDedupeKey));
+
             const remoteRecords = json.records.map((r) => {
               const cleanPlate = sanitizePlateInput(r.plate);
               const ts = r.timestamp || new Date().toISOString();
@@ -4445,9 +4642,14 @@
               };
             });
 
-            const merged = [...pendingMap.values()];
+            const merged = [...pendingRecords];
             for (const rem of remoteRecords) {
-              if (!pendingMap.has(rem.id)) merged.push(rem);
+              const compKey = buildRecordDedupeKey(rem);
+              if (!seenIds.has(rem.id) && !seenComposite.has(compKey)) {
+                seenIds.add(rem.id);
+                seenComposite.add(compKey);
+                merged.push(rem);
+              }
             }
             merged.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
             state.logs = merged.slice(0, 300);
@@ -4460,6 +4662,8 @@
           if (!silent) showToast('ไม่สามารถดึงข้อมูลล่าสุดจาก Sheets ได้ (ใช้ข้อมูลในเครื่อง)');
         } finally {
           state.isSyncingNow = false;
+          el.btnSyncNow.classList.remove('is-spinning');
+          el.btnSyncNow.disabled = false;
         }
       }
 
@@ -4469,7 +4673,8 @@
           ? state.logs.filter((item) =>
               item.plate.includes(keyword) ||
               (item.province && item.province.includes(keyword)) ||
-              (item.category && item.category.includes(keyword))
+              (item.category && item.category.includes(keyword)) ||
+              (item.checkpoint && item.checkpoint.toUpperCase().includes(keyword))
             )
           : state.logs;
 
@@ -4513,8 +4718,7 @@
         el.adminEditPlateInput.value = rec.plate;
         el.adminEditProvinceInput.value = rec.province || '';
         el.adminPinInput.value = '';
-        el.adminActionModal.hidden = false;
-        el.adminPinInput.focus();
+        openModal(el.adminActionModal, el.adminPinInput);
       }
 
       async function submitAdminMutation(actionType) {
@@ -4529,9 +4733,12 @@
         }
 
         const updatedPlate = sanitizePlateInput(el.adminEditPlateInput.value);
-        const updatedProvince = el.adminEditProvinceInput.value.trim();
+        const rawUpdatedProv = el.adminEditProvinceInput.value.trim();
+        const updatedProvince = rawUpdatedProv ? (matchThaiProvince(rawUpdatedProv) || rawUpdatedProv) : '';
+
         if (actionType === 'update' && !updatedPlate) {
           showToast('เลขทะเบียนห้ามว่าง');
+          el.adminEditPlateInput.focus();
           return;
         }
 
@@ -4577,7 +4784,7 @@
 
           saveJson(STORAGE_KEYS.LOGS, state.logs);
           renderLogs();
-          el.adminActionModal.hidden = true;
+          closeAllModals();
         } catch {
           showToast('ไม่สามารถยืนยันสิทธิ์กับเซิร์ฟเวอร์ได้ โปรดตรวจสอบอินเทอร์เน็ต');
         } finally {
@@ -4652,28 +4859,41 @@
         });
 
         el.btnInstallPwa.addEventListener('click', handleInstallClick);
-        el.btnCloseIosInstall.addEventListener('click', () => { el.iosInstallModal.hidden = true; });
+        el.btnCloseIosInstall.addEventListener('click', closeAllModals);
 
         el.btnOpenSettings.addEventListener('click', () => {
           el.checkpointInput.value = state.settings.checkpoint;
           el.autoSaveSelect.value = state.settings.autoSave;
-          el.settingsModal.hidden = false;
+          openModal(el.settingsModal, el.checkpointInput);
         });
 
-        el.btnCloseSettings.addEventListener('click', () => { el.settingsModal.hidden = true; });
+        el.btnCloseSettings.addEventListener('click', closeAllModals);
         el.btnSaveSettings.addEventListener('click', () => {
           state.settings = {
             checkpoint: el.checkpointInput.value.trim() || 'Gate-1',
             autoSave: el.autoSaveSelect.value === 'auto' ? 'auto' : 'manual'
           };
           saveJson(STORAGE_KEYS.SETTINGS, state.settings);
-          el.settingsModal.hidden = true;
+          closeAllModals();
           showToast('บันทึกการตั้งค่าเรียบร้อย');
         });
 
-        el.btnCancelAdmin.addEventListener('click', () => { el.adminActionModal.hidden = true; });
+        el.btnCancelAdmin.addEventListener('click', closeAllModals);
         el.btnConfirmEdit.addEventListener('click', () => submitAdminMutation('update'));
         el.btnConfirmDelete.addEventListener('click', () => submitAdminMutation('delete'));
+
+        // Backdrop click & Escape key modal dismissal
+        [el.settingsModal, el.adminActionModal, el.iosInstallModal].forEach((modal) => {
+          modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeAllModals();
+          });
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            closeAllModals();
+          }
+        });
 
         window.addEventListener('resize', syncViewportClasses);
         window.addEventListener('orientationchange', () => setTimeout(syncViewportClasses, 120));
