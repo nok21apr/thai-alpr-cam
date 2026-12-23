@@ -1181,7 +1181,7 @@
 
         <div class="controls-row three-col" id="cameraControls">
           <button type="button" class="btn btn-primary" id="btnToggleCamera">เปิดกล้องสแกน</button>
-          <button type="button" class="btn btn-secondary" id="btnCaptureNow" disabled>จับภาพทันที</button>
+          <button type="button" class="btn btn-secondary" id="btnCaptureNow" style="display:none" disabled>สแกนใหม่</button>
           <button type="button" class="btn btn-secondary" id="btnToggleTorch" disabled aria-label="เปิดหรือปิดไฟฉาย" title="ไฟฉาย">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
@@ -1242,12 +1242,12 @@
         <form id="savePlateForm" style="display:grid; gap:7px;" novalidate>
           <div class="verify-grid">
             <div class="field-group">
-              <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ</label>
+              <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ (ตรวจสอบ/แก้ไข)</label>
               <input
                 type="text"
                 id="manualPlateInput"
                 class="text-input"
-                placeholder="เช่น จง 019"
+                placeholder="เช่น สยท 222, 32-0394, ฆษ 8822"
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
@@ -1261,7 +1261,7 @@
                 id="manualProvinceInput"
                 class="text-input"
                 list="thaiProvincesList"
-                placeholder="เช่น ชลบุรี"
+                placeholder="เช่น กรุงเทพมหานคร, ปัตตานี"
                 autocomplete="off"
                 maxlength="40"
               />
@@ -1322,11 +1322,7 @@
       </div>
 
       <div class="field-group">
-        <label class="field-label" for="autoSaveSelect">โหมดบันทึกเมื่อกล้องสดอ่านได้แม่นยำ (≥ 82%)</label>
-        <select id="autoSaveSelect" class="select-input">
-          <option value="manual">ตรวจสอบก่อนกดบันทึก (แนะนำ)</option>
-          <option value="auto">บันทึกอัตโนมัติ (กันซ้ำภายใน 60 วินาที)</option>
-        </select>
+        
       </div>
 
       <div class="modal-footer">
@@ -1592,7 +1588,7 @@
         const saved = loadJson(STORAGE_KEYS.SETTINGS, {});
         return {
           checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1',
-          autoSave: saved.autoSave === 'auto' ? 'auto' : 'manual',
+          autoSave: 'manual',
           preferredZoom: typeof saved.preferredZoom === 'number' && saved.preferredZoom >= 1 && saved.preferredZoom <= 5
             ? saved.preferredZoom
             : 1.0
@@ -2051,6 +2047,59 @@
       /* ========================================================================
          7. YOLOv8 ONNX INFERENCE + STRICT PLATE CONTOUR FALLBACK
          ======================================================================== */
+      function resetScanView() {
+        state.camHistory = [];
+        state.lastDetection = null;
+        state.lastGlyphs = null;
+        el.manualPlateInput.value = '';
+        el.manualProvinceInput.value = '';
+        el.detectedPlateText.textContent = '— —';
+        el.detectedProvinceText.textContent = 'จังหวัด: —';
+        el.detectedPlateType.textContent = 'รอการตรวจจับป้าย';
+        el.metaConfidence.textContent = 'ความมั่นใจ: —';
+        el.metaLatency.textContent = 'เวลา: —';
+        setDetectionVisualStatus('idle', '');
+        clearCropCanvases();
+        unlockPipelineForNextScan(false);
+        el.cameraVideo.play().catch(() => {});
+        el.cameraVideo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      // สำรองเมื่อ YOLO ไม่พบป้ายแดง: หาพื้นที่สีแดงทรงป้ายที่ใหญ่ที่สุด
+      function detectRedPlate(source, srcW, srcH) {
+        const W = 160, H = Math.round(srcH * W / srcW);
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(source, 0, 0, W, H);
+        const d = g.getImageData(0, 0, W, H).data;
+        const red = new Uint8Array(W * H);
+        for (let i = 0; i < W * H; i++) {
+          const r = d[i * 4];
+          red[i] = r > 70 && r > d[i * 4 + 1] * 1.7 && r > d[i * 4 + 2] * 1.5 ? 1 : 0;
+        }
+        let best = null;
+        for (let start = 0; start < W * H; start++) {
+          if (!red[start]) continue;
+          red[start] = 0;
+          const stack = [start];
+          let n = 0, x1 = W, x2 = 0, y1 = H, y2 = 0;
+          while (stack.length) {
+            const p = stack.pop(), x = p % W, y = (p - x) / W;
+            n++;
+            x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+            for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) {
+              if (q >= 0 && q < W * H && red[q]) { red[q] = 0; stack.push(q); }
+            }
+          }
+          const w = x2 - x1 + 1, h = y2 - y1 + 1;
+          if (n > W * H * 0.03 && w / h > 1.2 && w / h < 3.8 && n / (w * h) > 0.45 && (!best || n > best.n)) best = { n, x1, y1, w, h };
+        }
+        if (!best) return null;
+        const k = srcW / W;
+        return { x: best.x1 * k, y: best.y1 * k, w: best.w * k, h: best.h * k, conf: 0.6, classId: 0 };
+      }
+
       async function detectPlateRegions(sourceEl, srcW, srcH, mode) {
         if (state.ortSession) {
           try {
@@ -2064,6 +2113,22 @@
             if (yoloBoxes.length > 0) {
               return { boxes: yoloBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             }
+            // รอบสอง: ย่อภาพครึ่งหนึ่งบนพื้นเทา ช่วยจับป้ายที่อยู่ใกล้จนใหญ่เต็มภาพ
+            const small = document.createElement('canvas');
+            small.width = srcW; small.height = srcH;
+            const sctx = small.getContext('2d');
+            sctx.fillStyle = '#727272';
+            sctx.fillRect(0, 0, srcW, srcH);
+            sctx.drawImage(sourceEl, srcW / 4, srcH / 4, srcW / 2, srcH / 2);
+            const farBoxes = (await withTimeout(runYoloOnnx(small, srcW, srcH, yoloConf), 8000, 'YOLO inference timeout'))
+              .map((b) => {
+                const x = Math.max(0, (b.x - srcW / 4) * 2), y = Math.max(0, (b.y - srcH / 4) * 2);
+                return { ...b, x, y, w: Math.min(srcW - x, b.w * 2), h: Math.min(srcH - y, b.h * 2) };
+              })
+              .filter((b) => b.w > 0 && b.h > 0);
+            if (farBoxes.length) return { boxes: farBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
+            const redBox = detectRedPlate(sourceEl, srcW, srcH);
+            if (redBox) return { boxes: [redBox], detector: 'ตรวจจับสีป้ายแดง', isYoloConfirmed: true };
             if (mode === 'camera') {
               return { boxes: [], detector: state.ortModelSource, isYoloConfirmed: false };
             }
@@ -3925,7 +3990,15 @@
             bits += n >= 8 ? '1' : '0';
           }
         }
-        return { a: Math.round(bw * 100 / bh), bits };
+        return { a: Math.round(bw * 100 / bh), bits, h: bh };
+      }
+
+      function hasRightAscender(bits) {
+        const top = (from) => {
+          for (let j = 0; j < 24; j++) if (bits.slice(j * 16 + from, j * 16 + from + 5).includes('1')) return j;
+          return 24;
+        };
+        return top(0) - top(11) >= 3;
       }
 
       function matchGlyph(g, list) {
@@ -3946,18 +4019,35 @@
 
       // เทียบผล OCR กับตัวอักษรต้นแบบ (แก้ได้ไม่เกิน 1 ตัว และต้องให้เจ้าหน้าที่ตรวจ)
       function applyTemplates(res, mask, w, h) {
-        const rows = segmentPlateTextRows(mask, w, h);
-        const numberRows = rows.length === 3 ? [rows[0], rows[2]] : rows.slice(0, 1);
-        const glyphs = numberRows
-          .flatMap((r) => extractCharBoxesInRow(mask, w, r.y1, r.y2).filter((b) => !b.isHyphen))
-          .map((b) => glyphFeature(mask, w, b))
-          .filter(Boolean);
+        const midH = (list) => list.map((g) => g.h).sort((a, b) => a - b)[list.length >> 1];
+        const groups = segmentPlateTextRows(mask, w, h)
+          .map((r) => extractCharBoxesInRow(mask, w, r.y1, r.y2)
+            .filter((b) => !b.isHyphen).map((b) => glyphFeature(mask, w, b)).filter(Boolean))
+          .filter((g) => g.length);
+        const tallest = Math.max(0, ...groups.map(midH));
+        const glyphs = groups.filter((g) => midH(g) > tallest * 0.65).flat();
         state.lastGlyphs = glyphs;
         state.lastRead = res.parsed.valid ? res.parsed.plate : '';
         const chars = plateChars(res.parsed.plate);
         if (!res.parsed.valid || glyphs.length !== chars.length) return res;
         const list = PLATE_TEMPLATES.concat(loadJson(LEARNED_KEY, [])).map(([c, a, hex]) => [c, a, hexToBits(hex)]);
         const known = new Set(list.map((t) => t[0]));
+        // บ/ป ผ/ฝ พ/ฟ/ฬ ต่างกันที่หางขวาสูงกว่าขาซ้าย
+        let n = -1, changed = false;
+        const fixed = res.parsed.plate.replace(/[^ -]/g, (c) => {
+          const g = glyphs[++n];
+          const tall = hasRightAscender(g.bits);
+          let out = c;
+          if (c === 'บ' || c === 'ป') out = tall ? 'ป' : 'บ';
+          else if (c === 'ผ' || c === 'ฝ') out = tall ? 'ฝ' : 'ผ';
+          else if ('พฬฟ'.includes(c)) {
+            const r = matchGlyph(g, list.filter((t) => 'พฬฟ'.includes(t[0])));
+            if (r.sure) out = r.ch;
+          }
+          if (out !== c) changed = true;
+          return out;
+        });
+        if (changed) return { ...res, parsed: { ...res.parsed, plate: fixed }, needsReview: true };
         const m = glyphs.map((g) => matchGlyph(g, list));
         const diff = chars.map((c, i) => i).filter((i) => m[i].sure && known.has(chars[i]) && m[i].ch !== chars[i]);
         if (diff.length === 1 && /\d/.test(chars[diff[0]]) === /\d/.test(m[diff[0]].ch)) {
@@ -4000,6 +4090,12 @@
       }
 
       function matchThaiProvince(lineText) {
+        const p = matchThaiProvinceRaw(lineText);
+        // ชื่อสั้น (เลย ตาก น่าน) จับคู่ผิดง่าย ต้องพบตรงตัว
+        return p && p.length <= 4 && !String(lineText).includes(p) ? '' : p;
+      }
+
+      function matchThaiProvinceRaw(lineText) {
         const thaiOnly = String(lineText || '').replace(/[^ก-ฮะ-ูเ-์]/g, '');
         if (thaiOnly.length < 3) return null;
 
@@ -4720,13 +4816,15 @@
         if (state.mode !== 'camera') return;
         state.isFrameLocked = true;
         state.pipelinePhase = 'LOCKED_VERIFIED';
-        el.btnCaptureNow.textContent = 'สแกนคันถัดไป';
+        el.btnCaptureNow.style.display = '';
+        el.btnCaptureNow.textContent = 'สแกนใหม่';
         el.btnCaptureNow.classList.remove('btn-secondary');
         el.btnCaptureNow.classList.add('btn-primary');
         el.stageOverlayBadge.textContent = `ตรงกันแล้ว • อ่านป้าย: ${plateText}`;
       }
 
       function unlockPipelineForNextScan(resumeImmediate = false) {
+        el.btnCaptureNow.style.display = 'none';
         if (state.autoUnlockTimerId) {
           clearTimeout(state.autoUnlockTimerId);
           state.autoUnlockTimerId = null;
@@ -4736,7 +4834,7 @@
         state.emptyCamFrames = 0;
 
         if (state.mode === 'camera') {
-          el.btnCaptureNow.textContent = 'จับภาพทันที';
+          el.btnCaptureNow.textContent = 'สแกนใหม่';
           el.btnCaptureNow.classList.remove('btn-primary');
           el.btnCaptureNow.classList.add('btn-secondary');
           if (state.cameraStream) {
@@ -4805,12 +4903,6 @@
             return;
           }
 
-          const first = boxes[0];
-          const isCut = first.x <= 2 || first.y <= 2 || first.x + first.w >= srcW - 2 || first.y + first.h >= srcH - 2;
-          if (state.mode === 'camera' && !isManualTrigger && (isCut || first.w < 180)) {
-            el.stageOverlayBadge.textContent = isCut ? 'ป้ายชิดขอบภาพ • จัดให้อยู่กลางกรอบ' : 'ป้ายเล็กเกินไป • ขยับเข้าใกล้';
-            return;
-          }
           // Step 1: Valid plate frame entered viewport -> Lock frame & save as "ภาพตัดป้าย"
           if (state.mode === 'camera') {
             state.isFrameLocked = true;
@@ -4854,6 +4946,7 @@
           const ocrRes = applyTemplates(verifiedResult.ocrRes, prep.binaryMask, prep.width, prep.height);
           const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = ocrRes;
           const { quadInfo } = prep;
+          let provinceGuessed = false;
           // อ่านจังหวัดซ้ำเฉพาะแถบล่างของป้าย (ขยาย 3 เท่า)
           if (parsed.valid && !parsed.province) {
             const bandH = Math.round(rawCrop.height * 0.42);
@@ -4864,6 +4957,14 @@
             await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
             const provRes = await state.tesseractWorker.recognize(band);
             parsed.province = matchThaiProvince(provRes?.data?.text || '') || '';
+          }
+          if (prep.isRedPlate && parsed.valid && !parsed.plate.includes('-')) parsed.plate = parsed.plate.replace(' ', '-');
+          if (parsed.valid && !parsed.province) {
+            const count = {};
+            state.logs.forEach((l) => { if (l.province) count[l.province] = (count[l.province] || 0) + 1; });
+            const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+            parsed.province = top ? top[0] : 'ชลบุรี';
+            provinceGuessed = true;
           }
 
           // If camera frame still did not achieve a valid match after all 3 rectification retries, unlock & scan next frame
@@ -4950,30 +5051,8 @@
               sourceMode: state.mode === 'camera' ? `กล้องสด (${state.zoom.current.toFixed(1)}x)` : 'รูปภาพ'
             };
 
-            // ยืนยันข้ามเฟรม: บันทึกอัตโนมัติเมื่ออ่านได้ตรงกัน 2 ครั้งภายใน 20 วินาที
-            let confirmed = true;
-            if (state.mode === 'camera' && !isManualTrigger) {
-              const now = Date.now();
-              state.camHistory = state.camHistory.filter((h) => now - h.t < 20000).slice(-4);
-              state.camHistory.push({ plate: parsed.plate, t: now });
-              confirmed = state.camHistory.filter((h) => h.plate === parsed.plate).length >= 2;
-            }
-            const awaitingVote = !confirmed && state.mode === 'camera' && state.settings.autoSave === 'auto';
-            if (awaitingVote) el.stageOverlayBadge.textContent = `อ่านได้ ${parsed.plate} • รอยืนยันอีก 1 ครั้ง`;
-            if (ocrRes.needsReview && !awaitingVote) el.stageOverlayBadge.textContent = `โปรดตรวจตัวอักษรก่อนบันทึก: ${parsed.plate}`;
-            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && isConsistent && confirmed && parsed.province && !ocrRes.needsReview && combinedConf >= 78) {
-              const lastTs = state.recentAutoSaved.get(parsed.plate) || 0;
-              if (Date.now() - lastTs > 60000) {
-                state.recentAutoSaved.set(parsed.plate, Date.now());
-                await recordPlateEntry(parsed.plate, parsed.province, parsed.category, combinedConf, 'กล้องสด (อัตโนมัติ)');
-              }
-              // Hold verified green display briefly, then automatically unlock for the next vehicle
-              state.autoUnlockTimerId = setTimeout(() => {
-                unlockPipelineForNextScan(false);
-              }, 2400);
-            } else if (awaitingVote) {
-              state.autoUnlockTimerId = setTimeout(() => unlockPipelineForNextScan(false), 700);
-            }
+            if (provinceGuessed) el.stageOverlayBadge.textContent = `${parsed.plate} • จังหวัดเป็นค่าคาดเดา โปรดตรวจ`;
+            else if (ocrRes.needsReview) el.stageOverlayBadge.textContent = `โปรดตรวจตัวอักษรก่อนบันทึก: ${parsed.plate}`;
           } else {
             state.isFrameLocked = false;
             el.stageOverlayBadge.textContent = 'ตรวจสอบความถูกต้อง';
@@ -5180,7 +5259,7 @@
           el.previewImg.hidden = true;
           el.stagePlaceholder.hidden = true;
           el.btnToggleCamera.textContent = 'ปิดกล้อง';
-          el.btnCaptureNow.textContent = 'จับภาพทันที';
+          el.btnCaptureNow.textContent = 'สแกนใหม่';
           el.btnCaptureNow.classList.remove('btn-primary');
           el.btnCaptureNow.classList.add('btn-secondary');
           el.btnCaptureNow.disabled = false;
@@ -5239,10 +5318,11 @@
         el.cameraVideo.srcObject = null;
         el.cameraVideo.hidden = true;
         el.btnToggleCamera.textContent = 'เปิดกล้องสแกน';
-        el.btnCaptureNow.textContent = 'จับภาพทันที';
+        el.btnCaptureNow.textContent = 'สแกนใหม่';
         el.btnCaptureNow.classList.remove('btn-primary');
         el.btnCaptureNow.classList.add('btn-secondary');
         el.btnCaptureNow.disabled = true;
+        el.btnCaptureNow.style.display = 'none';
         if (state.mode === 'camera') {
           el.stagePlaceholder.hidden = false;
           el.stageOverlayBadge.textContent = 'ปิดกล้องแล้ว';
@@ -5345,9 +5425,7 @@
           flushSyncQueue();
 
           // Unlock frame pipeline automatically after saving so the next vehicle can be scanned
-          if (state.mode === 'camera' && state.isFrameLocked && sourceMode !== 'กล้องสด (อัตโนมัติ)') {
-            setTimeout(() => unlockPipelineForNextScan(false), 600);
-          }
+          if (state.mode === 'camera') setTimeout(resetScanView, 600);
         } finally {
           state.isSaving = false;
           el.btnSavePlate.disabled = false;
@@ -5636,12 +5714,7 @@
         el.btnToggleCamera.addEventListener('click', toggleCamera);
         el.btnToggleTorch.addEventListener('click', toggleTorch);
         el.btnCaptureNow.addEventListener('click', () => {
-          if (!state.cameraStream) return;
-          if (state.isFrameLocked) {
-            unlockPipelineForNextScan(true);
-          } else {
-            analyzeFrame(el.cameraVideo, true);
-          }
+          if (state.cameraStream) resetScanView();
         });
 
         // Camera Lens Zoom Controls (Preset Buttons + Range Slider + Pinch Gesture)
@@ -5720,7 +5793,6 @@
 
         el.btnOpenSettings.addEventListener('click', () => {
           el.checkpointInput.value = state.settings.checkpoint;
-          el.autoSaveSelect.value = state.settings.autoSave;
           openModal(el.settingsModal, el.checkpointInput);
         });
 
@@ -5729,7 +5801,7 @@
           state.settings = {
             ...state.settings,
             checkpoint: el.checkpointInput.value.trim() || 'Gate-1',
-            autoSave: el.autoSaveSelect.value === 'auto' ? 'auto' : 'manual'
+            autoSave: 'manual'
           };
           saveJson(STORAGE_KEYS.SETTINGS, state.settings);
           closeAllModals();
