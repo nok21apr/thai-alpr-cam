@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Thai ALPR" />
-  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX, Flat-Field Shadow Removal และ Slanted Polygon OCR เชื่อมต่อ Google Sheets" />
+  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX, Camera Lens Zoom, Morphological Flat-Field และ Multi-Pass OCR เชื่อมต่อ Google Sheets" />
   <title>Thai ALPR Vision — ระบบอ่านป้ายทะเบียนอัตโนมัติ</title>
 
   <link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230f172a'/%3E%3Cstop offset='100%25' stop-color='%23115e59'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='30' fill='url(%23g)'/%3E%3Cpath d='M22 42V28a6 6 0 0 1 6-6h14M106 42V28a6 6 0 0 0-6-6H86M22 86v14a6 6 0 0 0 6 6h14M106 86v14a6 6 0 0 1-6 6H86' fill='none' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Crect x='26' y='44' width='76' height='40' rx='8' fill='%23f8fafc' stroke='%230f172a' stroke-width='3'/%3E%3Ctext x='64' y='71' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='21' fill='%230f172a'%3EALPR%3C/text%3E%3Cline x1='18' y1='64' x2='110' y2='64' stroke='%2338bdf8' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
@@ -33,6 +33,7 @@
       --raw-amber-400: #fbbf24;
       --raw-rose-400: #fb7185;
       --raw-emerald-400: #34d399;
+      --raw-green-500: #22c55e;
 
       /* Tier 2: Semantic Tokens (Perpetuity Theme) */
       --ui-bg: var(--raw-slate-900);
@@ -54,6 +55,7 @@
       --toast-bg: var(--raw-slate-750);
       --toast-text: var(--raw-slate-100);
       --success: var(--raw-emerald-400);
+      --status-green: var(--raw-green-500);
       --warning: var(--raw-amber-400);
       --danger: var(--raw-rose-400);
 
@@ -223,7 +225,7 @@
       .modal-card {
         animation: none !important;
       }
-      .btn, .icon-btn, .mini-btn, .toast {
+      .btn, .icon-btn, .mini-btn, .toast, .zoom-pill-btn, .crop-thumb, .plate-badge-box {
         transition: none !important;
       }
     }
@@ -335,6 +337,12 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .bento-card.card-status-green {
+      border-color: rgba(34, 197, 94, 0.55);
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.22), var(--shadow-card);
     }
 
     .card-header {
@@ -376,6 +384,19 @@
       white-space: nowrap;
       cursor: default;
       user-select: none;
+      transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+    }
+
+    .status-chip.chip-green {
+      background: rgba(34, 197, 94, 0.16);
+      border-color: rgba(34, 197, 94, 0.65);
+      color: #86efac;
+    }
+
+    .status-chip.chip-amber {
+      background: rgba(251, 191, 36, 0.15);
+      border-color: rgba(251, 191, 36, 0.55);
+      color: #fde68a;
     }
 
     .status-dot {
@@ -385,9 +406,10 @@
       background: var(--warning);
       flex-shrink: 0;
     }
-    .status-dot.ready { background: var(--success); }
+    .status-dot.ready { background: var(--status-green); }
     .status-dot.fallback { background: var(--warning); }
     .status-dot.error { background: var(--danger); }
+    .status-dot.idle { background: var(--ui-text-muted); }
 
     .mode-switch {
       display: grid;
@@ -434,6 +456,7 @@
       overflow: hidden;
       display: grid;
       place-items: center;
+      touch-action: manipulation;
     }
 
     @media (min-width: 960px) {
@@ -493,6 +516,122 @@
       font-size: 0.74rem;
       font-weight: 600;
       color: var(--ui-text-sub);
+    }
+
+    .scan-badge-float.badge-green {
+      border-color: rgba(34, 197, 94, 0.75);
+      color: #86efac;
+    }
+
+    .zoom-badge-float {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      z-index: 5;
+      background: rgba(11, 15, 18, 0.88);
+      border: 1px solid rgba(45, 212, 191, 0.45);
+      border-radius: var(--radius-pill);
+      padding: 3px 9px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--ui-accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Camera Lens Zoom Bar */
+    .zoom-control-bar {
+      margin-top: 8px;
+      background: var(--input-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: var(--radius-md);
+      padding: 7px 9px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .zoom-presets-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .zoom-label-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--ui-text-sub);
+      white-space: nowrap;
+      padding-right: 2px;
+    }
+
+    .zoom-pills-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+    }
+
+    .zoom-pill-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 7px;
+      border-radius: 9px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface);
+      color: var(--ui-text-sub);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+    }
+
+    .zoom-pill-btn:active:not(:disabled) { transform: scale(0.95); }
+    .zoom-pill-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .zoom-pill-btn.active {
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      border-color: transparent;
+    }
+
+    .zoom-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .zoom-slider {
+      flex: 1;
+      height: 28px;
+      accent-color: var(--ui-accent);
+      cursor: pointer;
+      margin: 0;
+    }
+
+    .zoom-slider:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .zoom-value-pill {
+      min-width: 46px;
+      text-align: center;
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--ui-accent);
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border);
+      border-radius: 7px;
+      padding: 2px 6px;
+      font-variant-numeric: tabular-nums;
     }
 
     .controls-row {
@@ -568,9 +707,10 @@
       border: 3px solid var(--badge-plate-border);
       border-radius: 10px;
       padding: 5px 12px;
-      min-width: min(144px, 100%);
+      min-width: min(148px, 100%);
       text-align: center;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
     .plate-badge-box.truck {
@@ -583,6 +723,17 @@
       background: #dc2626;
       color: #fef2f2;
       border-color: #7f1d1d;
+    }
+
+    /* Green & Amber Status Borders for Recognized Plate Badge */
+    .plate-badge-box.status-green {
+      border-color: var(--status-green) !important;
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.34), 0 6px 16px rgba(16, 185, 129, 0.25);
+    }
+
+    .plate-badge-box.status-amber {
+      border-color: var(--warning) !important;
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28), 0 4px 12px rgba(0, 0, 0, 0.3);
     }
 
     .plate-number-text {
@@ -615,30 +766,72 @@
     .crop-preview-group {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       flex-wrap: wrap;
     }
 
     .crop-thumb-wrap {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
 
     .crop-thumb-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       font-size: 0.7rem;
+      font-weight: 600;
       color: var(--ui-text-muted);
       line-height: 1.3;
+      transition: color 0.2s;
+    }
+
+    .crop-thumb-label.label-green {
+      color: #86efac;
+    }
+
+    .crop-thumb-label.label-amber {
+      color: #fde68a;
+    }
+
+    .crop-state-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ui-text-muted);
+      flex-shrink: 0;
+    }
+
+    .crop-thumb-label.label-green .crop-state-dot {
+      background: var(--status-green);
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.85);
+    }
+
+    .crop-thumb-label.label-amber .crop-state-dot {
+      background: var(--warning);
     }
 
     .crop-thumb {
       height: 46px;
       width: auto;
-      max-width: 120px;
-      border-radius: 6px;
-      border: 1px solid var(--ui-border);
+      max-width: 124px;
+      border-radius: 7px;
+      border: 2px solid var(--ui-border);
       background: #090d10;
       object-fit: contain;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    /* Green & Amber Status Borders for Cropped Plate & Binarized Text Previews */
+    .crop-thumb.status-green {
+      border-color: var(--status-green);
+      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.28);
+    }
+
+    .crop-thumb.status-amber {
+      border-color: var(--warning);
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.22);
     }
 
     .verify-grid {
@@ -915,7 +1108,7 @@
   </header>
 
   <main class="bento-grid">
-    <!-- BENTO CARD 1: Camera / Photo Viewport -->
+    <!-- BENTO CARD 1: Camera / Photo Viewport + Lens Zoom -->
     <section class="bento-card bento-scanner" aria-labelledby="scannerHeading">
       <div>
         <div class="card-header">
@@ -948,6 +1141,7 @@
 
         <div class="stage-box" id="stageBox">
           <div class="scan-badge-float" id="stageOverlayBadge">พร้อมสแกน</div>
+          <div class="zoom-badge-float" id="stageZoomBadge" hidden>1.0x</div>
           <video id="cameraVideo" playsinline muted hidden></video>
           <img id="previewImg" alt="ภาพป้ายทะเบียนที่เลือกสำหรับตรวจสอบ" hidden />
           <canvas id="overlayCanvas"></canvas>
@@ -958,6 +1152,33 @@
       </div>
 
       <div>
+        <!-- Camera Lens Zoom Controls (Optical/Hardware + Digital ROI Fallback) -->
+        <div class="zoom-control-bar" id="cameraZoomBar" aria-label="ควบคุมการซูมเลนส์กล้อง">
+          <div class="zoom-presets-row">
+            <span class="zoom-label-tag" id="zoomModeLabel">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                <line x1="11" y1="8" x2="11" y2="14"></line>
+                <line x1="8" y1="11" x2="14" y2="11"></line>
+              </svg>
+              ซูมเลนส์
+            </span>
+            <div class="zoom-pills-group" role="group" aria-label="ระดับซูมด่วน">
+              <button type="button" class="zoom-pill-btn active" data-zoom="1" disabled>1x</button>
+              <button type="button" class="zoom-pill-btn" data-zoom="1.5" disabled>1.5x</button>
+              <button type="button" class="zoom-pill-btn" data-zoom="2" disabled>2x</button>
+              <button type="button" class="zoom-pill-btn" data-zoom="3" disabled>3x</button>
+              <button type="button" class="zoom-pill-btn" data-zoom="4" disabled>4x</button>
+            </div>
+          </div>
+          <div class="zoom-slider-row">
+            <label for="cameraZoomSlider" style="position:absolute;width:1px;height:1px;overflow:hidden;">ปรับระดับซูมเลนส์กล้อง</label>
+            <input type="range" id="cameraZoomSlider" class="zoom-slider" min="1" max="5" step="0.1" value="1" disabled />
+            <span class="zoom-value-pill" id="zoomValueText">1.0x</span>
+          </div>
+        </div>
+
         <div class="controls-row three-col" id="cameraControls">
           <button type="button" class="btn btn-primary" id="btnToggleCamera">เปิดกล้องสแกน</button>
           <button type="button" class="btn btn-secondary" id="btnCaptureNow" disabled>จับภาพทันที</button>
@@ -977,9 +1198,13 @@
     </section>
 
     <!-- BENTO CARD 2: Recognized Plate Result & Quick Save -->
-    <section class="bento-card bento-result" aria-labelledby="resultHeading">
+    <section class="bento-card bento-result" id="resultCard" aria-labelledby="resultHeading">
       <div class="card-header">
         <h2 class="card-title" id="resultHeading">ผลการอ่านป้ายและบันทึก</h2>
+        <span class="status-chip" id="resultStatusChip" role="status" aria-live="polite">
+          <span class="status-dot idle" id="resultStatusDot"></span>
+          <span id="resultStatusText">รอตรวจจับ</span>
+        </span>
       </div>
 
       <div class="result-body">
@@ -992,11 +1217,17 @@
 
           <div class="crop-preview-group">
             <div class="crop-thumb-wrap">
-              <span class="crop-thumb-label">ภาพตัดป้าย</span>
+              <span class="crop-thumb-label" id="cropRawLabel">
+                <span class="crop-state-dot"></span>
+                <span>ภาพตัดป้าย</span>
+              </span>
               <canvas id="cropRawCanvas" class="crop-thumb" width="160" height="60"></canvas>
             </div>
             <div class="crop-thumb-wrap">
-              <span class="crop-thumb-label">ภาพดัดตรง + สกัดตัวอักษร</span>
+              <span class="crop-thumb-label" id="cropBinaryLabel">
+                <span class="crop-state-dot"></span>
+                <span>ภาพดัดตรง + สกัดตัวอักษร</span>
+              </span>
               <canvas id="cropBinaryCanvas" class="crop-thumb" width="160" height="60"></canvas>
             </div>
           </div>
@@ -1168,9 +1399,9 @@
       ];
 
       const STORAGE_KEYS = {
-        SETTINGS: 'thai_alpr_settings_v12',
-        LOGS: 'thai_alpr_logs_v12',
-        QUEUE: 'thai_alpr_sync_queue_v12'
+        SETTINGS: 'thai_alpr_settings_v13',
+        LOGS: 'thai_alpr_logs_v13',
+        QUEUE: 'thai_alpr_sync_queue_v13'
       };
 
       const THAI_PROVINCES = [
@@ -1192,7 +1423,6 @@
         'อุทัยธานี', 'อุบลราชธานี', 'เบตง'
       ];
 
-      // 42 active Thai consonants used on DLT license plates (excludes obsolete ฃ, ฅ)
       const THAI_CONSONANTS = 'กขคฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ';
       const PLATE_WHITELIST = '0123456789-' + THAI_CONSONANTS;
       const CONSONANT_PREFIX_WHITELIST = '123456789' + THAI_CONSONANTS;
@@ -1230,12 +1460,24 @@
         digitWorker: null,
         cameraStream: null,
         torchOn: false,
+        zoom: {
+          current: 1.0,
+          min: 1.0,
+          max: 5.0,
+          step: 0.1,
+          nativeSupported: false,
+          nativeMax: 1.0,
+          digitalFactor: 1.0
+        },
+        pinchStartDist: 0,
+        pinchStartZoom: 1.0,
         scanTimerId: null,
         autoSyncTimerId: null,
         isAnalyzing: false,
         isSaving: false,
         isSyncingNow: false,
         emptyCamFrames: 0,
+        camHistory: [],
         activeObjectUrl: null,
         lastDetection: null,
         lastRenderGeometry: null,
@@ -1248,10 +1490,10 @@
         syncQueue: loadJson(STORAGE_KEYS.QUEUE, [])
       };
 
-      // Reusable offscreen scratch canvases to minimize mobile GC overhead
       const scratch = {
         yoloCanvas: document.createElement('canvas'),
-        rawCropCanvas: document.createElement('canvas')
+        rawCropCanvas: document.createElement('canvas'),
+        zoomFrameCanvas: document.createElement('canvas')
       };
 
       const el = {
@@ -1264,10 +1506,16 @@
         tabPhoto: document.getElementById('tabPhoto'),
         stageBox: document.getElementById('stageBox'),
         stageOverlayBadge: document.getElementById('stageOverlayBadge'),
+        stageZoomBadge: document.getElementById('stageZoomBadge'),
         cameraVideo: document.getElementById('cameraVideo'),
         previewImg: document.getElementById('previewImg'),
         overlayCanvas: document.getElementById('overlayCanvas'),
         stagePlaceholder: document.getElementById('stagePlaceholder'),
+        cameraZoomBar: document.getElementById('cameraZoomBar'),
+        zoomModeLabel: document.getElementById('zoomModeLabel'),
+        cameraZoomSlider: document.getElementById('cameraZoomSlider'),
+        zoomValueText: document.getElementById('zoomValueText'),
+        zoomPresetBtns: Array.from(document.querySelectorAll('.zoom-pill-btn')),
         cameraControls: document.getElementById('cameraControls'),
         btnToggleCamera: document.getElementById('btnToggleCamera'),
         btnCaptureNow: document.getElementById('btnCaptureNow'),
@@ -1276,10 +1524,16 @@
         filePicker: document.getElementById('filePicker'),
         btnChoosePhoto: document.getElementById('btnChoosePhoto'),
         btnReanalyzePhoto: document.getElementById('btnReanalyzePhoto'),
+        resultCard: document.getElementById('resultCard'),
+        resultStatusChip: document.getElementById('resultStatusChip'),
+        resultStatusDot: document.getElementById('resultStatusDot'),
+        resultStatusText: document.getElementById('resultStatusText'),
         plateBadgeBox: document.getElementById('plateBadgeBox'),
         detectedPlateText: document.getElementById('detectedPlateText'),
         detectedProvinceText: document.getElementById('detectedProvinceText'),
         detectedPlateType: document.getElementById('detectedPlateType'),
+        cropRawLabel: document.getElementById('cropRawLabel'),
+        cropBinaryLabel: document.getElementById('cropBinaryLabel'),
         cropRawCanvas: document.getElementById('cropRawCanvas'),
         cropBinaryCanvas: document.getElementById('cropBinaryCanvas'),
         metaConfidence: document.getElementById('metaConfidence'),
@@ -1313,7 +1567,7 @@
       };
 
       /* ========================================================================
-         3. STORAGE, VIEWPORT, MODAL ACCESSIBILITY & UI HELPERS
+         3. STORAGE, VIEWPORT, VISUAL STATUS HELPERS & MODAL ACCESSIBILITY
          ======================================================================== */
       function loadJson(key, fallback) {
         try {
@@ -1334,7 +1588,10 @@
         const saved = loadJson(STORAGE_KEYS.SETTINGS, {});
         return {
           checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1',
-          autoSave: saved.autoSave === 'auto' ? 'auto' : 'manual'
+          autoSave: saved.autoSave === 'auto' ? 'auto' : 'manual',
+          preferredZoom: typeof saved.preferredZoom === 'number' && saved.preferredZoom >= 1 && saved.preferredZoom <= 5
+            ? saved.preferredZoom
+            : 1.0
         };
       }
 
@@ -1384,6 +1641,53 @@
         el.thaiProvincesList.innerHTML = THAI_PROVINCES
           .map((p) => `<option value="${escapeHtml(p)}"></option>`)
           .join('');
+      }
+
+      /**
+       * Unified Green / Amber / Idle visual status controller for:
+       * - ภาพตัดป้าย (cropRawCanvas + cropRawLabel)
+       * - ภาพดัดตรง + สกัดตัวอักษร (cropBinaryCanvas + cropBinaryLabel)
+       * - ผลการอ่านป้าย (plateBadgeBox + resultCard + resultStatusChip + stageOverlayBadge)
+       */
+      function setDetectionVisualStatus(statusLevel, badgeClass = '') {
+        // statusLevel: 'green' | 'amber' | 'idle'
+        el.cropRawCanvas.classList.toggle('status-green', statusLevel === 'green');
+        el.cropRawCanvas.classList.toggle('status-amber', statusLevel === 'amber');
+        el.cropBinaryCanvas.classList.toggle('status-green', statusLevel === 'green');
+        el.cropBinaryCanvas.classList.toggle('status-amber', statusLevel === 'amber');
+
+        el.cropRawLabel.classList.toggle('label-green', statusLevel === 'green');
+        el.cropRawLabel.classList.toggle('label-amber', statusLevel === 'amber');
+        el.cropBinaryLabel.classList.toggle('label-green', statusLevel === 'green');
+        el.cropBinaryLabel.classList.toggle('label-amber', statusLevel === 'amber');
+
+        el.plateBadgeBox.className = 'plate-badge-box' +
+          (badgeClass ? ' ' + badgeClass : '') +
+          (statusLevel === 'green' ? ' status-green' : statusLevel === 'amber' ? ' status-amber' : '');
+
+        el.resultCard.classList.toggle('card-status-green', statusLevel === 'green');
+        el.stageOverlayBadge.classList.toggle('badge-green', statusLevel === 'green');
+
+        el.resultStatusChip.classList.toggle('chip-green', statusLevel === 'green');
+        el.resultStatusChip.classList.toggle('chip-amber', statusLevel === 'amber');
+
+        if (statusLevel === 'green') {
+          el.resultStatusDot.className = 'status-dot ready';
+          el.resultStatusText.textContent = 'อ่านป้ายสำเร็จ';
+        } else if (statusLevel === 'amber') {
+          el.resultStatusDot.className = 'status-dot fallback';
+          el.resultStatusText.textContent = 'พบกรอบป้าย (โปรดตรวจ)';
+        } else {
+          el.resultStatusDot.className = 'status-dot idle';
+          el.resultStatusText.textContent = 'รอตรวจจับ';
+        }
+      }
+
+      function clearCropCanvases() {
+        const rCtx = el.cropRawCanvas.getContext('2d');
+        rCtx.clearRect(0, 0, el.cropRawCanvas.width, el.cropRawCanvas.height);
+        const bCtx = el.cropBinaryCanvas.getContext('2d');
+        bCtx.clearRect(0, 0, el.cropBinaryCanvas.width, el.cropBinaryCanvas.height);
       }
 
       function syncViewportClasses() {
@@ -1582,7 +1886,6 @@
                 graphOptimizationLevel: 'all'
               });
 
-              // Auto-detect input resolution from ONNX model metadata (e.g. 640, 416, 320)
               try {
                 const inName = session.inputNames[0];
                 const meta = session.inputMetadata && session.inputMetadata[inName];
@@ -1643,12 +1946,99 @@
       }
 
       /* ========================================================================
-         6. YOLOv8 ONNX INFERENCE + GRAPHIC-SAFE WHOLE-PLATE CONTOUR FALLBACK
+         6. HYBRID CAMERA LENS ZOOM CONTROLLER (OPTICAL/NATIVE + DIGITAL ROI)
+         ======================================================================== */
+      function setZoomControlsEnabled(enabled) {
+        el.cameraZoomSlider.disabled = !enabled;
+        el.zoomPresetBtns.forEach((btn) => { btn.disabled = !enabled; });
+        el.stageZoomBadge.hidden = !enabled;
+      }
+
+      function updateZoomUiState() {
+        const z = Math.round(state.zoom.current * 10) / 10;
+        const label = z.toFixed(1) + 'x';
+        el.cameraZoomSlider.value = String(z);
+        el.zoomValueText.textContent = label;
+        el.stageZoomBadge.textContent = (state.zoom.nativeSupported ? 'OPT ' : 'ZOOM ') + label;
+
+        el.zoomPresetBtns.forEach((btn) => {
+          const pz = parseFloat(btn.getAttribute('data-zoom'));
+          btn.classList.toggle('active', Math.abs(pz - z) < 0.08);
+        });
+
+        // Apply CSS visual digital scale when digitalFactor > 1
+        const df = state.zoom.digitalFactor;
+        if (df > 1.001) {
+          el.cameraVideo.style.transform = `scale(${df.toFixed(3)})`;
+          el.cameraVideo.style.transformOrigin = 'center center';
+        } else {
+          el.cameraVideo.style.transform = '';
+        }
+      }
+
+      async function setCameraZoom(targetZoom, persist = true) {
+        const clamped = Math.max(state.zoom.min, Math.min(state.zoom.max, Math.round(targetZoom * 10) / 10));
+        state.zoom.current = clamped;
+
+        if (persist) {
+          state.settings.preferredZoom = clamped;
+          saveJson(STORAGE_KEYS.SETTINGS, state.settings);
+        }
+
+        if (state.cameraStream) {
+          const track = state.cameraStream.getVideoTracks()[0];
+          if (track && state.zoom.nativeSupported) {
+            const nativeTarget = Math.min(state.zoom.nativeMax, clamped);
+            try {
+              await track.applyConstraints({ advanced: [{ zoom: nativeTarget }] });
+              state.zoom.digitalFactor = clamped > nativeTarget ? (clamped / nativeTarget) : 1.0;
+            } catch {
+              state.zoom.nativeSupported = false;
+              state.zoom.digitalFactor = clamped;
+            }
+          } else {
+            state.zoom.digitalFactor = clamped;
+          }
+        } else {
+          state.zoom.digitalFactor = 1.0;
+        }
+
+        updateZoomUiState();
+      }
+
+      /**
+       * Returns either the full video/image element or a digitally zoomed center ROI canvas
+       * so YOLOv8 and OCR receive full magnified detail when digital zoom is active.
+       */
+      function getZoomedAnalysisSource(sourceEl) {
+        if (state.mode !== 'camera' || state.zoom.digitalFactor <= 1.02) {
+          return sourceEl;
+        }
+        const vw = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width;
+        const vh = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height;
+        if (!vw || !vh) return sourceEl;
+
+        const df = state.zoom.digitalFactor;
+        const cropW = Math.max(64, Math.round(vw / df));
+        const cropH = Math.max(48, Math.round(vh / df));
+        const sx = Math.floor((vw - cropW) / 2);
+        const sy = Math.floor((vh - cropH) / 2);
+
+        const zc = scratch.zoomFrameCanvas;
+        zc.width = cropW;
+        zc.height = cropH;
+        zc.getContext('2d').drawImage(sourceEl, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+        return zc;
+      }
+
+      /* ========================================================================
+         7. YOLOv8 ONNX INFERENCE + STRICT PLATE CONTOUR FALLBACK
          ======================================================================== */
       async function detectPlateRegions(sourceEl, srcW, srcH, mode) {
         if (state.ortSession) {
           try {
-            const yoloConf = mode === 'camera' ? 0.28 : 0.16;
+            // Higher confidence threshold in live camera mode (0.40) eliminates floor/background false positives
+            const yoloConf = mode === 'camera' ? 0.40 : 0.22;
             const yoloBoxes = await withTimeout(
               runYoloOnnx(sourceEl, srcW, srcH, yoloConf),
               8000,
@@ -1657,7 +2047,6 @@
             if (yoloBoxes.length > 0) {
               return { boxes: yoloBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             }
-            // In live camera mode, when YOLO ONNX sees NO vehicle/plate, stop immediately
             if (mode === 'camera') {
               return { boxes: [], detector: state.ortModelSource, isYoloConfirmed: false };
             }
@@ -1674,7 +2063,7 @@
         return 1 / (1 + Math.exp(-v));
       }
 
-      async function runYoloOnnx(sourceEl, srcW, srcH, confThreshold = 0.28) {
+      async function runYoloOnnx(sourceEl, srcW, srcH, confThreshold = 0.40) {
         const INPUT_SIZE = state.ortInputSize || 640;
         const prepCanvas = scratch.yoloCanvas;
         prepCanvas.width = INPUT_SIZE;
@@ -1709,7 +2098,6 @@
         const dims = outTensor.dims;
         const data = outTensor.data;
 
-        // Detect tensor-wide whether confidence scores are raw logits or already sigmoided
         let needsSigmoid = false;
         const probeLimit = Math.min(data.length, 4096);
         for (let i = 4; i < probeLimit; i++) {
@@ -1743,7 +2131,7 @@
             w = c / scale;
             h = d / scale;
           }
-          if (w > 12 && h > 12) {
+          if (w > 16 && h > 14) {
             candidates.push({ x: x1, y: y1, w, h, conf, classId });
           }
         };
@@ -1802,25 +2190,25 @@
         if (nmsBoxes.length === 0) return [];
 
         const frameArea = srcW * srcH;
-        const widePlates = nmsBoxes.filter((b) => {
+        // Supports 3-row motorcycle plates (ratio ~0.72-1.15), standard cars (1.8-2.4), and wide plates (up to 4.6)
+        const validPlates = nmsBoxes.filter((b) => {
           const ratio = b.w / Math.max(1, b.h);
           const areaRatio = (b.w * b.h) / Math.max(1, frameArea);
-          return b.w >= srcW * 0.06 && ratio >= 1.0 && ratio <= 4.5 && areaRatio <= 0.65;
+          return b.w >= srcW * 0.06 && ratio >= 0.70 && ratio <= 4.6 && areaRatio <= 0.65;
         });
 
-        if (widePlates.length > 0) {
-          // Prefer plate-proportioned boxes (~1.35 to 2.6 aspect ratio) over full-vehicle boxes
-          widePlates.sort((a, b) => {
+        if (validPlates.length > 0) {
+          validPlates.sort((a, b) => {
             const rA = a.w / Math.max(1, a.h);
             const rB = b.w / Math.max(1, b.h);
-            const fitA = (rA >= 1.25 && rA <= 2.8) ? 1.15 : 1.0;
-            const fitB = (rB >= 1.25 && rB <= 2.8) ? 1.15 : 1.0;
+            const fitA = (rA >= 0.75 && rA <= 2.9) ? 1.12 : 1.0;
+            const fitB = (rB >= 0.75 && rB <= 2.9) ? 1.12 : 1.0;
             return (b.conf * fitB) - (a.conf * fitA);
           });
 
-          return widePlates.map((box) => {
-            const padW = box.w * 0.035;
-            const padH = box.h * 0.045;
+          return validPlates.map((box) => {
+            const padW = box.w * 0.04;
+            const padH = box.h * 0.05;
             const x = Math.max(0, Math.round(box.x - padW));
             const y = Math.max(0, Math.round(box.y - padH));
             const w = Math.min(srcW - x, Math.round(box.w + padW * 2));
@@ -1829,7 +2217,6 @@
           });
         }
 
-        // Fallback if YOLO detects individual character boxes (>= 3 glyphs)
         if (nmsBoxes.length >= 3) {
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, confSum = 0;
           for (const b of nmsBoxes) {
@@ -1842,7 +2229,7 @@
           const cw = maxX - minX;
           const ch = maxY - minY;
           const ratio = cw / Math.max(1, ch);
-          if (ratio >= 1.0 && ratio <= 4.5) {
+          if (ratio >= 0.72 && ratio <= 4.6) {
             const padW = cw * 0.14;
             const padH = ch * 0.25;
             const x = Math.max(0, Math.round(minX - padW));
@@ -1898,13 +2285,12 @@
         for (let i = 0; i < workW * workH; i++) {
           const p = i * 4;
           const r = data[p], g = data[p + 1];
-          // Warm-boosted channel preserves white, yellow, and pink/gold auction graphic plates
           const v = Math.round(0.55 * Math.max(r, g) + 0.35 * r + 0.10 * g);
           lum[i] = v;
           sumLum += v;
         }
         const meanLum = sumLum / (workW * workH);
-        const brightThresh = Math.min(182, Math.max(118, meanLum + 16));
+        const brightThresh = Math.min(188, Math.max(125, meanLum + 20));
 
         const visited = new Uint8Array(workW * workH);
         let bestPlate = null;
@@ -1947,17 +2333,21 @@
             const ratio = bw / Math.max(1, bh);
             const rectangularity = brightPixels / Math.max(1, bw * bh);
 
+            // Reject full-screen backgrounds (bw > 0.85 or bh > 0.75) in live camera mode
+            const maxWFrac = mode === 'camera' ? 0.82 : 0.96;
+            const maxHFrac = mode === 'camera' ? 0.70 : 0.94;
+
             if (
-              bw >= workW * 0.24 &&
-              bw <= workW * 0.96 &&
+              bw >= workW * 0.22 &&
+              bw <= workW * maxWFrac &&
               bh >= workH * 0.14 &&
-              bh <= workH * 0.94 &&
-              ratio >= 1.02 &&
+              bh <= workH * maxHFrac &&
+              ratio >= 0.72 &&
               ratio <= 3.8 &&
-              rectangularity >= 0.40
+              rectangularity >= 0.45
             ) {
               const centerDist = Math.hypot((minX + bw / 2) - workW / 2, (minY + bh / 2) - workH / 2) / workW;
-              const score = (bw * bh) * rectangularity * (1.2 - centerDist);
+              const score = (bw * bh) * rectangularity * (1.25 - centerDist);
               if (score > bestScore) {
                 bestScore = score;
                 bestPlate = {
@@ -1974,13 +2364,12 @@
 
         if (bestPlate) return [bestPlate];
 
-        // In manual photo upload mode only, fall back to central plate crop for complex graphic plates
         if (mode === 'photo') {
           return [{
-            x: Math.round(srcW * 0.05),
-            y: Math.round(srcH * 0.08),
-            w: Math.round(srcW * 0.90),
-            h: Math.round(srcH * 0.84),
+            x: Math.round(srcW * 0.04),
+            y: Math.round(srcH * 0.06),
+            w: Math.round(srcW * 0.92),
+            h: Math.round(srcH * 0.88),
             conf: 0.65
           }];
         }
@@ -1989,7 +2378,7 @@
       }
 
       /* ========================================================================
-         7. PERSPECTIVE & TILT QUAD ESTIMATION + 3x3 HOMOGRAPHY UNWARPING
+         8. SAFE RIGID DESKEW & VERIFIED QUAD UNWARPING (NO KEYSTONE DISTORTION)
          ======================================================================== */
       function medianNumber(arr) {
         if (!arr || arr.length === 0) return 0;
@@ -1999,18 +2388,18 @@
       }
 
       function fitRobustLineYX(pts) {
-        if (pts.length < 4) return null;
+        if (pts.length < 6) return null;
         const slopes = [];
-        const step = Math.max(1, Math.floor(pts.length / 28));
+        const step = Math.max(1, Math.floor(pts.length / 24));
         for (let i = 0; i < pts.length; i += step) {
           for (let j = i + 1; j < pts.length; j += step) {
             const dx = pts[j].x - pts[i].x;
-            if (Math.abs(dx) >= 10) {
+            if (Math.abs(dx) >= 14) {
               slopes.push((pts[j].y - pts[i].y) / dx);
             }
           }
         }
-        if (slopes.length < 3) return null;
+        if (slopes.length < 4) return null;
         const m = medianNumber(slopes);
         const intercepts = pts.map((p) => p.y - m * p.x);
         const c = medianNumber(intercepts);
@@ -2018,18 +2407,18 @@
       }
 
       function fitRobustLineXY(pts) {
-        if (pts.length < 4) return null;
+        if (pts.length < 6) return null;
         const slopes = [];
-        const step = Math.max(1, Math.floor(pts.length / 24));
+        const step = Math.max(1, Math.floor(pts.length / 20));
         for (let i = 0; i < pts.length; i += step) {
           for (let j = i + 1; j < pts.length; j += step) {
             const dy = pts[j].y - pts[i].y;
-            if (Math.abs(dy) >= 8) {
+            if (Math.abs(dy) >= 10) {
               slopes.push((pts[j].x - pts[i].x) / dy);
             }
           }
         }
-        if (slopes.length < 3) return null;
+        if (slopes.length < 4) return null;
         const k = medianNumber(slopes);
         const intercepts = pts.map((p) => p.x - k * p.y);
         const d = medianNumber(intercepts);
@@ -2039,6 +2428,13 @@
       function detectPlateQuadGeometry(rawCrop) {
         const origW = rawCrop.width;
         const origH = rawCrop.height;
+        const defaultCorners = [
+          { x: 0, y: 0 },
+          { x: origW, y: 0 },
+          { x: origW, y: origH },
+          { x: 0, y: origH }
+        ];
+
         const w = 220;
         const scale = w / Math.max(1, origW);
         const h = Math.max(64, Math.round(origH * scale));
@@ -2106,134 +2502,108 @@
           }
         }
 
-        const defaultCorners = [
-          { x: 0, y: 0 },
-          { x: origW, y: 0 },
-          { x: origW, y: origH },
-          { x: 0, y: origH }
-        ];
-
-        if (bestComp && bestComp.length >= w * h * 0.26) {
+        // Only warp when a clear, large, non-cropped plate surface is found inside the frame
+        if (bestComp && bestComp.length >= w * h * 0.32) {
           const plateMap = new Uint8Array(w * h);
           for (let i = 0; i < bestComp.length; i++) plateMap[bestComp[i]] = 1;
 
           const topPts = [], botPts = [], leftPts = [], rightPts = [];
-          const xStart = Math.round(w * 0.14), xEnd = Math.round(w * 0.86);
-          const yStart = Math.round(h * 0.16), yEnd = Math.round(h * 0.84);
+          const xStart = Math.round(w * 0.16), xEnd = Math.round(w * 0.84);
+          const yStart = Math.round(h * 0.18), yEnd = Math.round(h * 0.82);
 
           for (let x = xStart; x <= xEnd; x++) {
             let minY = -1, maxY = -1;
-            for (let y = 1; y < h - 1; y++) {
+            for (let y = 2; y < h - 2; y++) {
               if (plateMap[y * w + x]) {
                 if (minY === -1) minY = y;
                 maxY = y;
               }
             }
-            if (minY > 2) topPts.push({ x, y: minY });
-            if (maxY > 2 && maxY < h - 3) botPts.push({ x, y: maxY });
+            if (minY > 3 && minY < h * 0.35) topPts.push({ x, y: minY });
+            if (maxY > h * 0.65 && maxY < h - 4) botPts.push({ x, y: maxY });
           }
 
           for (let y = yStart; y <= yEnd; y++) {
             let minX = -1, maxX = -1;
-            for (let x = 1; x < w - 1; x++) {
+            for (let x = 2; x < w - 2; x++) {
               if (plateMap[y * w + x]) {
                 if (minX === -1) minX = x;
                 maxX = x;
               }
             }
-            if (minX > 2) leftPts.push({ x: minX, y });
-            if (maxX > 2 && maxX < w - 3) rightPts.push({ x: maxX, y });
+            if (minX > 3 && minX < w * 0.30) leftPts.push({ x: minX, y });
+            if (maxX > w * 0.70 && maxX < w - 4) rightPts.push({ x: maxX, y });
           }
 
-          const topLine = fitRobustLineYX(topPts) || { m: 0, c: 0 };
-          const botLine = fitRobustLineYX(botPts) || { m: topLine.m, c: h - 1 };
-          const leftLine = fitRobustLineXY(leftPts) || { k: 0, d: 0 };
-          const rightLine = fitRobustLineXY(rightPts) || { k: leftLine.k, d: w - 1 };
+          const topLine = fitRobustLineYX(topPts);
+          const botLine = fitRobustLineYX(botPts);
+          const leftLine = fitRobustLineXY(leftPts);
+          const rightLine = fitRobustLineXY(rightPts);
 
-          const intersect = (yx, xy) => {
-            const denom = 1 - xy.k * yx.m;
-            if (Math.abs(denom) < 0.2) return null;
-            const ix = (xy.k * yx.c + xy.d) / denom;
-            const iy = yx.m * ix + yx.c;
-            return { x: ix, y: iy };
-          };
-
-          const tl = intersect(topLine, leftLine);
-          const tr = intersect(topLine, rightLine);
-          const br = intersect(botLine, rightLine);
-          const bl = intersect(botLine, leftLine);
-
-          if (tl && tr && br && bl) {
-            const topTiltDeg = Math.abs(Math.atan2(tr.y - tl.y, tr.x - tl.x) * 180 / Math.PI);
-            const botTiltDeg = Math.abs(Math.atan2(br.y - bl.y, br.x - bl.x) * 180 / Math.PI);
-            const leftShearDeg = Math.abs(Math.atan2(bl.x - tl.x, bl.y - tl.y) * 180 / Math.PI);
-            const validSpan =
-              (tr.x - tl.x) >= w * 0.45 &&
-              (br.x - bl.x) >= w * 0.45 &&
-              (bl.y - tl.y) >= h * 0.45 &&
-              (br.y - tr.y) >= h * 0.45 &&
-              topTiltDeg <= 32 && botTiltDeg <= 32 && leftShearDeg <= 32;
-
-            if (validSpan) {
-              const padX = 6;
-              const padY = 5;
-              const clampX = (v) => Math.max(0, Math.min(origW, v / scale));
-              const clampY = (v) => Math.max(0, Math.min(origH, v / scale));
-
-              const quad = [
-                { x: clampX(tl.x - padX), y: clampY(tl.y - padY) },
-                { x: clampX(tr.x + padX), y: clampY(tr.y - padY) },
-                { x: clampX(br.x + padX), y: clampY(br.y + padY) },
-                { x: clampX(bl.x - padX), y: clampY(bl.y + padY) }
-              ];
-
-              const maxTilt = Math.max(topTiltDeg, botTiltDeg, leftShearDeg);
-              if (maxTilt < 1.1) {
-                return { corners: defaultCorners, isSkewed: false, needsPixelWarp: false, tiltDeg: 0 };
-              }
-              return {
-                corners: quad,
-                isSkewed: true,
-                needsPixelWarp: maxTilt >= 4.0,
-                tiltDeg: Math.round(topTiltDeg * 10) / 10
-              };
-            }
-          }
-        }
-
-        const stripPts = [];
-        for (let x = Math.round(w * 0.16); x <= Math.round(w * 0.84); x += 4) {
-          let sumY = 0, cnt = 0;
-          for (let y = Math.round(h * 0.12); y <= Math.round(h * 0.88); y++) {
-            if (lum[y * w + x] < otsu * 0.85) {
-              sumY += y;
-              cnt++;
-            }
-          }
-          if (cnt >= 4) stripPts.push({ x, y: sumY / cnt });
-        }
-
-        const textLine = fitRobustLineYX(stripPts);
-        if (textLine) {
-          const textTiltDeg = Math.atan2(textLine.m, 1) * 180 / Math.PI;
-          if (Math.abs(textTiltDeg) >= 1.3 && Math.abs(textTiltDeg) <= 28) {
-            const dyHalf = textLine.m * (origW / 2);
-            const shearX = -textLine.m * (origH / 2) * 0.45;
-            const quad = [
-              { x: Math.max(0, shearX), y: Math.max(0, -dyHalf) },
-              { x: Math.min(origW, origW + shearX), y: Math.max(0, dyHalf) },
-              { x: Math.min(origW, origW - shearX), y: Math.min(origH, origH + dyHalf) },
-              { x: Math.max(0, -shearX), y: Math.min(origH, origH - dyHalf) }
-            ];
-            return {
-              corners: quad,
-              isSkewed: true,
-              needsPixelWarp: Math.abs(textTiltDeg) >= 4.0,
-              tiltDeg: Math.round(Math.abs(textTiltDeg) * 10) / 10
+          if (topLine && botLine && leftLine && rightLine) {
+            const intersect = (yx, xy) => {
+              const denom = 1 - xy.k * yx.m;
+              if (Math.abs(denom) < 0.35) return null;
+              const ix = (xy.k * yx.c + xy.d) / denom;
+              const iy = yx.m * ix + yx.c;
+              return { x: ix, y: iy };
             };
+
+            const tl = intersect(topLine, leftLine);
+            const tr = intersect(topLine, rightLine);
+            const br = intersect(botLine, rightLine);
+            const bl = intersect(botLine, leftLine);
+
+            if (tl && tr && br && bl) {
+              const topTiltDeg = Math.abs(Math.atan2(tr.y - tl.y, tr.x - tl.x) * 180 / Math.PI);
+              const botTiltDeg = Math.abs(Math.atan2(br.y - bl.y, br.x - bl.x) * 180 / Math.PI);
+              const leftShearDeg = Math.abs(Math.atan2(bl.x - tl.x, bl.y - tl.y) * 180 / Math.PI);
+              const rightShearDeg = Math.abs(Math.atan2(br.x - tr.x, br.y - tr.y) * 180 / Math.PI);
+
+              // Ensure opposite edges are reasonably parallel (prevents wild trapezoid distortion)
+              const topBotParallelDiff = Math.abs(topTiltDeg - botTiltDeg);
+              const leftRightParallelDiff = Math.abs(leftShearDeg - rightShearDeg);
+
+              const validSpan =
+                (tr.x - tl.x) >= w * 0.55 &&
+                (br.x - bl.x) >= w * 0.55 &&
+                (bl.y - tl.y) >= h * 0.52 &&
+                (br.y - tr.y) >= h * 0.52 &&
+                topTiltDeg <= 22 &&
+                botTiltDeg <= 22 &&
+                leftShearDeg <= 22 &&
+                topBotParallelDiff <= 7.5 &&
+                leftRightParallelDiff <= 8.5;
+
+              if (validSpan) {
+                const padX = 5;
+                const padY = 4;
+                const clampX = (v) => Math.max(0, Math.min(origW, v / scale));
+                const clampY = (v) => Math.max(0, Math.min(origH, v / scale));
+
+                const quad = [
+                  { x: clampX(tl.x - padX), y: clampY(tl.y - padY) },
+                  { x: clampX(tr.x + padX), y: clampY(tr.y - padY) },
+                  { x: clampX(br.x + padX), y: clampY(br.y + padY) },
+                  { x: clampX(bl.x - padX), y: clampY(bl.y + padY) }
+                ];
+
+                const maxTilt = Math.max(topTiltDeg, botTiltDeg, leftShearDeg);
+                if (maxTilt < 2.0) {
+                  return { corners: defaultCorners, isSkewed: false, needsPixelWarp: false, tiltDeg: 0 };
+                }
+                return {
+                  corners: quad,
+                  isSkewed: true,
+                  needsPixelWarp: maxTilt >= 3.5,
+                  tiltDeg: Math.round(topTiltDeg * 10) / 10
+                };
+              }
+            }
           }
         }
 
+        // Never extrapolate noisy stripPts into a trapezoid — keep clean orthogonal crop!
         return { corners: defaultCorners, isSkewed: false, needsPixelWarp: false, tiltDeg: 0 };
       }
 
@@ -2296,15 +2666,18 @@
         const leftH = Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y);
         const rightH = Math.hypot(quad[2].x - quad[1].x, quad[2].y - quad[1].y);
 
-        const targetW = 460;
+        // Higher target resolution (540px wide) keeps Thai consonant loops crisp
+        const targetW = 540;
         const aspect = Math.max(10, (leftH + rightH) / 2) / Math.max(20, (topW + botW) / 2);
-        const targetH = Math.max(130, Math.min(420, Math.round(targetW * aspect)));
+        const targetH = Math.max(140, Math.min(480, Math.round(targetW * aspect)));
 
         const H = computeRectToQuadHomography(targetW, targetH, quad);
         const rectCanvas = document.createElement('canvas');
         rectCanvas.width = targetW;
         rectCanvas.height = targetH;
         const rctx = rectCanvas.getContext('2d', { willReadFrequently: true });
+        rctx.imageSmoothingEnabled = true;
+        rctx.imageSmoothingQuality = 'high';
 
         if (!needsPixelWarp || !H) {
           rctx.drawImage(rawCrop, 0, 0, targetW, targetH);
@@ -2353,37 +2726,43 @@
       }
 
       /* ========================================================================
-         8. LOCAL FLAT-FIELD SHADOW NORMALIZATION + WARM-SUPPRESSED BINARIZATION
+         9. MORPHOLOGICAL BACKGROUND NORMALIZATION + STROKE-SAFE BINARIZATION
          ======================================================================== */
-      function normalizeIlluminationFlatField(gray, w, h) {
-        const stride = w + 1;
-        const integral = new Float64Array(stride * (h + 1));
-        for (let y = 0; y < h; y++) {
-          let rowSum = 0;
-          const srcOff = y * w;
-          const dstOff = (y + 1) * stride;
-          const prevOff = y * stride;
-          for (let x = 0; x < w; x++) {
-            rowSum += gray[srcOff + x];
-            integral[dstOff + x + 1] = integral[prevOff + x + 1] + rowSum;
-          }
-        }
+      /**
+       * Estimates local plate background using separable 2D max-dilation (van Herk / sliding window).
+       * Unlike mean-blur, local max is NOT pulled down by thick black character strokes,
+       * keeping bold Thai glyphs (ฆ, ฒ, 8, 0) solid and unbroken while removing shadows!
+       */
+      function normalizeIlluminationMorphological(gray, w, h) {
+        const rad = Math.max(20, Math.round(Math.min(w, h) * 0.24));
+        const horizMax = new Uint8Array(w * h);
 
-        const rad = Math.max(18, Math.round(Math.min(w, h) * 0.18));
-        const out = new Uint8Array(w * h);
         for (let y = 0; y < h; y++) {
-          const y0 = Math.max(0, y - rad);
-          const y1 = Math.min(h - 1, y + rad);
-          const r0 = y0 * stride;
-          const r1 = (y1 + 1) * stride;
+          const rowOff = y * w;
           for (let x = 0; x < w; x++) {
             const x0 = Math.max(0, x - rad);
             const x1 = Math.min(w - 1, x + rad);
-            const area = (x1 - x0 + 1) * (y1 - y0 + 1);
-            const sum = integral[r1 + x1 + 1] - integral[r0 + x1 + 1] - integral[r1 + x0] + integral[r0 + x0];
-            const localMean = sum / area;
-            const estBg = Math.max(55, localMean * 1.15);
-            const flat = Math.round((gray[y * w + x] / estBg) * 225);
+            let mx = 0;
+            for (let k = x0; k <= x1; k += 2) {
+              const v = gray[rowOff + k];
+              if (v > mx) mx = v;
+            }
+            horizMax[rowOff + x] = mx;
+          }
+        }
+
+        const out = new Uint8Array(w * h);
+        for (let x = 0; x < w; x++) {
+          for (let y = 0; y < h; y++) {
+            const y0 = Math.max(0, y - rad);
+            const y1 = Math.min(h - 1, y + rad);
+            let mx = 0;
+            for (let k = y0; k <= y1; k += 2) {
+              const v = horizMax[k * w + x];
+              if (v > mx) mx = v;
+            }
+            const estBg = Math.max(70, mx);
+            const flat = Math.round((gray[y * w + x] / estBg) * 240);
             out[y * w + x] = flat > 255 ? 255 : flat;
           }
         }
@@ -2415,14 +2794,14 @@
         const isRedPlate = (redDominantCount / rectTotal) > 0.28;
         const isYellowPlate = (yellowDominantCount / rectTotal) > 0.28;
 
-        const flatRectGray = normalizeIlluminationFlatField(rawGray, targetW, targetH);
+        const flatRectGray = normalizeIlluminationMorphological(rawGray, targetW, targetH);
 
         const quietPad = 20;
         const w = targetW + quietPad * 2;
         const h = targetH + quietPad * 2;
         const total = w * h;
 
-        const grayWarm = new Uint8Array(total).fill(245);
+        const grayWarm = new Uint8Array(total).fill(248);
         for (let y = 0; y < targetH; y++) {
           const srcOff = y * targetW;
           const dstOff = (y + quietPad) * w + quietPad;
@@ -2450,7 +2829,7 @@
         const otsuT = computeOtsuThreshold(grayWarm);
         const binaryMask = new Uint8Array(total);
         for (let i = 0; i < total; i++) {
-          binaryMask[i] = grayWarm[i] < otsuT * 0.94 ? 1 : 0;
+          binaryMask[i] = grayWarm[i] < otsuT * 0.96 ? 1 : 0;
         }
 
         removePerimeterFramesOnly(binaryMask, w, h, quietPad);
@@ -2510,6 +2889,10 @@
         return out;
       }
 
+      /**
+       * Removes ONLY genuine plate frames, horizontal border bars, vertical edge bars,
+       * and tiny dust speckles — NEVER deletes tall character glyphs touching top/bottom margins.
+       */
       function removePerimeterFramesOnly(mask, w, h, quietPad) {
         const visited = new Uint8Array(w * h);
         const stack = [];
@@ -2555,19 +2938,12 @@
             const innerW = w - quietPad * 2;
             const innerH = h - quietPad * 2;
 
-            const touchesPerimeter =
-              minX <= quietPad + 2 ||
-              maxX >= w - quietPad - 3 ||
-              minY <= quietPad + 2 ||
-              maxY >= h - quietPad - 3;
-
-            const isFullBoxFrame = bw > innerW * 0.68 && bh > innerH * 0.68;
+            const isFullBoxFrame = bw > innerW * 0.65 && bh > innerH * 0.65;
             const isHorizontalBorderBar = bw > innerW * 0.55 && bh < innerH * 0.13;
-            const isVerticalBorderBar = bh > innerH * 0.55 && bw < innerW * 0.08;
-            const isEdgeRimLeak = touchesPerimeter && (bw > innerW * 0.52 || bh > innerH * 0.68);
-            const isTinySpeckle = comp.length < 18;
+            const isVerticalBorderBar = bh > innerH * 0.55 && bw < innerW * 0.07;
+            const isTinySpeckle = comp.length < 20;
 
-            if (isFullBoxFrame || isHorizontalBorderBar || isVerticalBorderBar || isEdgeRimLeak || isTinySpeckle) {
+            if (isFullBoxFrame || isHorizontalBorderBar || isVerticalBorderBar || isTinySpeckle) {
               for (let k = 0; k < comp.length; k++) {
                 mask[comp[k]] = 0;
               }
@@ -2597,10 +2973,10 @@
       }
 
       /* ========================================================================
-         9. ROW SEGMENTATION, STRUCTURE GATE & TOPOLOGICAL CHARACTER/DIGIT ENGINE
+         10. ROW SEGMENTATION, STRUCTURE GATE & TOPOLOGICAL CHARACTER/DIGIT ENGINE
          ======================================================================== */
       function segmentPlateTextRows(mask, w, h) {
-        const minRowInk = Math.max(6, Math.round(w * 0.02));
+        const minRowInk = Math.max(6, Math.round(w * 0.018));
         const active = new Uint8Array(h);
 
         for (let y = 4; y < h - 4; y++) {
@@ -2638,11 +3014,10 @@
         merged.forEach((b) => { b.height = b.y2 - b.y1 + 1; });
 
         const maxBandH = merged.reduce((mx, b) => Math.max(mx, b.height), 0);
-        const minAllowedH = Math.max(12, Math.round(h * 0.085));
+        const minAllowedH = Math.max(12, Math.round(h * 0.08));
 
         return merged.filter((b, idx) => {
           if (b.height < minAllowedH) return false;
-          // Strip top "THAILAND 01" header strip on yellow commercial plates
           if (idx === 0 && b.y1 < h * 0.28 && b.height < maxBandH * 0.52 && merged.length >= 3) {
             return false;
           }
@@ -2661,7 +3036,7 @@
           }
         }
         const inkRatio = inkCount / (innerW * innerH);
-        if (inkRatio < 0.03 || inkRatio > 0.58) return false;
+        if (inkRatio < 0.035 || inkRatio > 0.56) return false;
 
         if (!rows || rows.length === 0 || rows.length > 4) return false;
 
@@ -2680,7 +3055,7 @@
         }
 
         if (oversizedBlobCount >= 2 && validCharCount < 3) return false;
-        if (!isYoloConfirmed && validCharCount < 3) return false;
+        if (!isYoloConfirmed && validCharCount < 4) return false;
         return validCharCount >= 2;
       }
 
@@ -2936,19 +3311,16 @@
           if (g.leftH < rowH * 0.55 || g.rightH < rowH * 0.55) continue;
           if (!bestGap || g.width > bestGap.width) bestGap = g;
         }
-        if (!bestGap || bestGap.width < 13) return null;
+        if (!bestGap || bestGap.width < 14) return null;
 
         const otherWidths = gaps.filter((g) => g.idx !== bestGap.idx).map((g) => g.width).sort((a, b) => a - b);
         const medianOther = otherWidths.length > 0 ? otherWidths[Math.floor(otherWidths.length / 2)] : 6;
-        if (bestGap.width < Math.max(13, medianOther * 1.55)) return null;
+        if (bestGap.width < Math.max(14, medianOther * 1.55)) return null;
 
         const splitX = Math.round((glyphs[bestGap.idx].x2 + glyphs[bestGap.idx + 1].x1) / 2);
         return { splitX };
       }
 
-      /**
-       * Complete topological & stroke-balance verification for all digits 0-9
-       */
       function verifySingleDigitWithTopology(digitChar, mask, w, box) {
         const bw = box.x2 - box.x1 + 1;
         const bh = box.y2 - box.y1 + 1;
@@ -2958,7 +3330,7 @@
         const holeInfo = analyzeEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
         const holes = holeInfo.count;
 
-        if (aspect < 0.36 && holes === 0) return '1';
+        if (aspect < 0.35 && holes === 0) return '1';
 
         const midX = box.x1 + Math.floor(bw * 0.5);
         const topEndY = box.y1 + Math.max(2, Math.floor(bh * 0.18));
@@ -3017,7 +3389,7 @@
           if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerRight) return '2';
           if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerLeft) return '3';
           if (hasTopBar && hasBotBar && isOpenUpperRight && isOpenLowerLeft) return '5';
-          if (hasTopBar && botRatio < 0.30 && isOpenUpperLeft) return '7';
+          if (hasTopBar && botRatio < 0.28 && isOpenUpperLeft) return '7';
           if (['0', '6', '8', '9'].includes(digitChar)) {
             if (hasBotBar && loLeft >= loRight) return '2';
             if (hasBotBar && loRight > loLeft) return '5';
@@ -3027,18 +3399,14 @@
 
         if (holes >= 2) return '8';
         if (holes === 1 && ['2', '3', '5', '7'].includes(digitChar)) {
-          if (holeInfo.centerRelY < 0.46) return '9';
-          if (holeInfo.centerRelY > 0.54) return '6';
+          if (holeInfo.centerRelY < 0.45) return '9';
+          if (holeInfo.centerRelY > 0.55) return '6';
           return '0';
         }
 
         return digitChar;
       }
 
-      /**
-       * Geometric analyzer for Thai consonants ก–ฮ on DLT plates.
-       * Distinguishes true rising right tails (ช, ส, ศ, ฮ) from flat-roof letters (ข, ล, ค, อ).
-       */
       function analyzeGlyphGeometry(mask, w, box) {
         const bw = box.x2 - box.x1 + 1;
         const bh = box.y2 - box.y1 + 1;
@@ -3109,10 +3477,8 @@
         const extremeRightTopY = findMinInkY(box.x1 + Math.floor(bw * 0.80), box.x2);
 
         const topCenterDip = (centerRoofY - Math.max(leftShoulderY, rightShoulderY)) / bh;
-        // Positive when right tail rises ABOVE left shoulder roof (ช/ส/ศ/ฮ and ฝ/ฟ/ฬ)
         const rightTailAscender = (leftShoulderY - extremeRightTopY) / bh;
 
-        // Extend rightTailAscender: detect tall right ascenders & top-right curl/loop (ฝ vs ฟ vs ฬ)
         const ascEndY = Math.max(box.y1 + 2, Math.min(box.y2, leftShoulderY - 2));
         const split62X = box.x1 + Math.floor(bw * 0.62);
         let tl60Ink = 0, tl60Area = 0;
@@ -3129,14 +3495,14 @@
           }
         }
         const topLeft60Ratio = tl60Area > 0 ? tl60Ink / tl60Area : 0;
-        const hasRightAscender = rightTailAscender >= 0.15 && topLeft60Ratio <= 0.10;
+        const hasRightAscender = rightTailAscender >= 0.16 && topLeft60Ratio <= 0.08;
         const ascWidthRatio = ascMaxX >= ascMinX ? (ascMaxX - ascMinX + 1) / bw : 0;
         const hasUpperRightHole = hasRightAscender &&
           countEnclosedWhiteHoles(mask, w, box.x1 + Math.floor(bw * 0.56), box.x2, box.y1, Math.min(box.y2, leftShoulderY + 2)) >= 1;
         const farRightTopY = findMinInkY(box.x1 + Math.floor(bw * 0.90), box.x2);
         const farRightDropRatio = (farRightTopY - extremeRightTopY) / bh;
         const hasRightAscenderCurl = hasRightAscender && (
-          hasUpperRightHole || ascWidthRatio >= 0.24 || farRightDropRatio >= 0.05
+          hasUpperRightHole || ascWidthRatio >= 0.25 || farRightDropRatio >= 0.06
         );
 
         const topBandY1 = box.y1 + Math.max(2, Math.floor(bh * 0.22));
@@ -3155,11 +3521,9 @@
         }
         const topLeftRatio = tlArea > 0 ? tlInk / tlArea : 0;
         const topRightRatio = trArea > 0 ? trInk / trArea : 0;
-        const hasTopAscender = aspect < 0.72 && topLeftRatio <= 0.06 && topRightRatio >= 0.28;
+        const hasTopAscender = aspect < 0.72 && topLeftRatio <= 0.05 && topRightRatio >= 0.30;
 
-        // Center peak measured both across full box and relative to body height (leftShoulderY..y2)
         const midPeakTopY = findMinInkY(box.x1 + Math.floor(bw * 0.38), box.x1 + Math.ceil(bw * 0.62));
-        const centerPeakRatio = (box.y2 - midPeakTopY + 1) / bh;
         const bodyH = Math.max(1, box.y2 - leftShoulderY + 1);
         const bodyCenterPeakRatio = (box.y2 - midPeakTopY + 1) / bodyH;
         const bodyVerticalStems = countHorizontalRuns(
@@ -3169,7 +3533,6 @@
           leftShoulderY + Math.floor(bodyH * 0.68)
         );
 
-        // Bottom pedestal split detector (ฐ vs ญ)
         let minNeckInk = bw + 1;
         let neckY = -1;
         const neckStartY = box.y1 + Math.floor(bh * 0.56);
@@ -3203,11 +3566,11 @@
           }
           const pedWRatio = pedMaxX >= pedMinX ? (pedMaxX - pedMinX + 1) / bw : 0;
           if (
-            (minNeckInk === 0 || (minNeckInk <= 2 && pedWRatio >= 0.48)) &&
-            upperH >= bh * 0.50 &&
-            pedH >= bh * 0.13 &&
-            pedWRatio >= 0.40 &&
-            pedInk >= 12
+            minNeckInk === 0 &&
+            upperH >= bh * 0.52 &&
+            pedH >= bh * 0.14 &&
+            pedWRatio >= 0.45 &&
+            pedInk >= 14
           ) {
             hasBottomPedestalSplit = true;
             upperVerticalStems = countHorizontalRuns(
@@ -3219,7 +3582,6 @@
           }
         }
 
-        // Narrow right-side descender tail detector (ฎ vs ฏ)
         const regionFill = (xa, xb, ya, yb) => {
           let ink = 0, area = 0;
           for (let y = ya; y <= yb; y++) {
@@ -3242,11 +3604,11 @@
         const botRightInk = regionFill(rSplitX, box.x2, botY0, box.y2);
 
         const hasNarrowDescender =
-          aspect <= 0.72 &&
-          midLeftInk >= 0.16 &&
-          midRightInk >= 0.16 &&
-          botLeftInk <= 0.06 &&
-          botRightInk >= 0.16;
+          aspect <= 0.70 &&
+          midLeftInk >= 0.18 &&
+          midRightInk >= 0.18 &&
+          botLeftInk <= 0.04 &&
+          botRightInk >= 0.18;
 
         const descenderMaxCrossings = hasNarrowDescender
           ? countHorizontalRuns(box.x1, box.x2, box.y1 + Math.floor(bh * 0.70), box.y1 + Math.floor(bh * 0.92))
@@ -3257,12 +3619,6 @@
         const uhY0 = box.y1 + Math.floor(bh * 0.08);
         const uhY1 = box.y1 + Math.ceil(bh * 0.46);
         const upperHeadFill = regionFill(uhX0, uhX1, uhY0, uhY1);
-
-        const mcX0 = box.x1 + Math.floor(bw * 0.30);
-        const mcX1 = box.x1 + Math.ceil(bw * 0.70);
-        const mcY0 = box.y1 + Math.floor(bh * 0.32);
-        const mcY1 = box.y1 + Math.ceil(bh * 0.68);
-        const midCrossInk = regionFill(mcX0, mcX1, mcY0, mcY1);
 
         const loY0 = box.y1 + Math.floor(bh * 0.58);
         const llX1 = box.x1 + Math.floor(bw * 0.42);
@@ -3280,7 +3636,6 @@
           hasRightAscender,
           hasRightAscenderCurl,
           hasTopAscender,
-          centerPeakRatio,
           bodyCenterPeakRatio,
           bodyVerticalStems,
           hasBottomPedestalSplit,
@@ -3288,34 +3643,37 @@
           hasNarrowDescender,
           descenderMaxCrossings,
           upperHeadFill,
-          midCrossInk,
           lowerLeftInk,
           lowerRightInk
         };
       }
 
+      /**
+       * Conservative high-precision disambiguator: only corrects unambiguous geometric pairs
+       * so valid Tesseract consonant readings are never falsely overridden.
+       */
       function disambiguateThaiConsonantGlyph(ocrChar, mask, w, box) {
         if (!ocrChar || !THAI_CONSONANTS.includes(ocrChar)) return ocrChar;
 
         const g = analyzeGlyphGeometry(mask, w, box);
         if (!g.valid) return ocrChar;
 
-        // Group 8: ฐ ↔ ญ (Detached bottom pedestal/base split)
-        if (g.hasBottomPedestalSplit && ['ฐ', 'ญ', 'บ', 'ธ', 'จ', 'ร', 'ณ', 'ฌ', 'ย', 'ษ', 'พ'].includes(ocrChar)) {
+        // ฐ ↔ ญ (Detached bottom base split)
+        if (g.hasBottomPedestalSplit && ['ฐ', 'ญ', 'บ', 'ธ', 'จ', 'ร', 'ณ', 'ฌ'].includes(ocrChar)) {
           return g.upperVerticalStems >= 3 ? 'ญ' : 'ฐ';
         }
 
-        // Group 9: ฎ ↔ ฏ (Narrow right-side descender tail: smooth curl vs 2 zig-zag waves)
-        if (g.hasNarrowDescender && ['ฎ', 'ฏ', 'ภ', 'ถ', 'ก', 'ต', 'ด', 'ค', 'ร', 'ฤ'].includes(ocrChar)) {
+        // ฎ ↔ ฏ (Narrow right-side descender tail)
+        if (g.hasNarrowDescender && ['ฎ', 'ฏ', 'ภ', 'ถ', 'ก', 'ต', 'ด', 'ค'].includes(ocrChar)) {
           return g.descenderMaxCrossings >= 3 ? 'ฏ' : 'ฎ';
         }
 
-        // Group 1: จ ↔ ธ
-        if (ocrChar === 'จ' && g.topOpenDepth >= 0.48 && g.holes === 0) return 'ธ';
-        if (ocrChar === 'ธ' && g.topOpenDepth <= 0.12 && g.holes >= 1) return 'จ';
+        // จ ↔ ธ
+        if (ocrChar === 'จ' && g.topOpenDepth >= 0.52 && g.holes === 0) return 'ธ';
+        if (ocrChar === 'ธ' && g.topOpenDepth <= 0.10 && g.holes >= 1) return 'จ';
 
-        // Group 2: ผ ↔ ฝ ↔ พ ↔ ฟ ↔ ฬ ↔ ฆ (W-valley family + rightTailAscender)
-        if (['ผ', 'ฝ', 'พ', 'ฟ', 'ฬ', 'ฆ', 'บ', 'ป', 'ม'].includes(ocrChar)) {
+        // ผ ↔ ฝ ↔ พ ↔ ฟ ↔ ฬ ↔ ฆ
+        if (['ผ', 'ฝ', 'พ', 'ฟ', 'ฬ', 'ฆ'].includes(ocrChar)) {
           if (g.hasRightAscender && g.bodyVerticalStems >= 3) {
             if (g.bodyCenterPeakRatio >= 0.80) {
               return g.hasRightAscenderCurl ? 'ฬ' : 'ฟ';
@@ -3323,47 +3681,38 @@
             return 'ฝ';
           }
           if (!g.hasRightAscender) {
-            if (ocrChar === 'ผ' && (g.holes >= 2 || g.upperHeadFill >= 0.36)) return 'ฆ';
-            if (ocrChar === 'ฆ' && g.holes === 0 && g.upperHeadFill < 0.20) return 'ผ';
-            if (g.bodyVerticalStems >= 3 && g.upperHeadFill < 0.26) {
-              if (g.bodyCenterPeakRatio >= 0.80) return 'พ';
-              if (g.bodyCenterPeakRatio <= 0.72) return 'ผ';
+            if (ocrChar === 'ผ' && (g.holes >= 2 || g.upperHeadFill >= 0.38)) return 'ฆ';
+            if (ocrChar === 'ฆ' && g.holes === 0 && g.upperHeadFill < 0.18) return 'ผ';
+            if (g.bodyVerticalStems >= 3 && g.upperHeadFill < 0.24) {
+              if (g.bodyCenterPeakRatio >= 0.82) return 'พ';
+              if (g.bodyCenterPeakRatio <= 0.70) return 'ผ';
             }
             if (ocrChar === 'ฝ') return 'ผ';
             if (ocrChar === 'ฟ' || ocrChar === 'ฬ') return 'พ';
           }
         }
 
-        // Group 3: บ ↔ ป ↔ ษ
+        // บ ↔ ป
         if (ocrChar === 'ป' && !g.hasTopAscender) return 'บ';
-        if (ocrChar === 'บ' && g.hasTopAscender && g.aspect < 0.66) return 'ป';
-        if (ocrChar === 'บ' && (g.holes >= 1 || g.midCrossInk >= 0.34)) return 'ษ';
-        if (ocrChar === 'ษ' && g.holes === 0 && g.topOpenDepth >= 0.58 && g.midCrossInk <= 0.12) return 'บ';
+        if (ocrChar === 'บ' && g.hasTopAscender && g.aspect < 0.64) return 'ป';
 
-        // Group 4: ด ↔ ต ↔ ค
-        if (ocrChar === 'ด' && g.topCenterDip >= 0.13) return 'ต';
-        if (ocrChar === 'ต' && g.topCenterDip <= 0.02) return 'ด';
-        if (ocrChar === 'ค' && g.holes >= 1 && g.lowerLeftInk >= 0.36) {
-          return g.topCenterDip >= 0.13 ? 'ต' : 'ด';
-        }
+        // ด ↔ ต
+        if (ocrChar === 'ด' && g.topCenterDip >= 0.14) return 'ต';
+        if (ocrChar === 'ต' && g.topCenterDip <= 0.01) return 'ด';
 
-        // Group 5: Rising tail flick pairs (ล ↔ ส, ค ↔ ศ, อ ↔ ฮ, ข ↔ ช)
-        if (ocrChar === 'ล' && g.rightTailAscender >= 0.14) return 'ส';
-        if (ocrChar === 'ส' && g.rightTailAscender <= 0.03) return 'ล';
-        if (ocrChar === 'ค' && g.rightTailAscender >= 0.14 && g.holes === 0) return 'ศ';
-        if (ocrChar === 'ศ' && g.rightTailAscender <= 0.03) return 'ค';
-        if (ocrChar === 'อ' && g.rightTailAscender >= 0.14 && g.holes >= 1) return 'ฮ';
-        if (ocrChar === 'ฮ' && g.rightTailAscender <= 0.03 && g.holes >= 1) return 'อ';
-        if (ocrChar === 'ข' && g.rightTailAscender >= 0.14) return 'ช';
-        if (ocrChar === 'ช' && g.rightTailAscender <= 0.03) return 'ข';
+        // Rising tail flick pairs (ล ↔ ส, ค ↔ ศ, อ ↔ ฮ, ข ↔ ช)
+        if (ocrChar === 'ล' && g.rightTailAscender >= 0.16) return 'ส';
+        if (ocrChar === 'ส' && g.rightTailAscender <= 0.02) return 'ล';
+        if (ocrChar === 'ค' && g.rightTailAscender >= 0.16 && g.holes === 0) return 'ศ';
+        if (ocrChar === 'ศ' && g.rightTailAscender <= 0.02) return 'ค';
+        if (ocrChar === 'อ' && g.rightTailAscender >= 0.16 && g.holes >= 1) return 'ฮ';
+        if (ocrChar === 'ฮ' && g.rightTailAscender <= 0.02 && g.holes >= 1) return 'อ';
+        if (ocrChar === 'ข' && g.rightTailAscender >= 0.16) return 'ช';
+        if (ocrChar === 'ช' && g.rightTailAscender <= 0.02) return 'ข';
 
-        // Group 6: ม ↔ น
-        if (ocrChar === 'ม' && g.lowerRightInk >= 0.34 && g.lowerLeftInk <= 0.16) return 'น';
-        if (ocrChar === 'น' && g.lowerLeftInk >= 0.34 && g.lowerRightInk <= 0.16) return 'ม';
-
-        // Group 7: ก ↔ ถ ↔ ภ
-        if (ocrChar === 'ก' && g.holes >= 1 && g.lowerLeftInk >= 0.36) return 'ถ';
-        if ((ocrChar === 'ถ' || ocrChar === 'ภ') && g.holes === 0 && g.lowerLeftInk <= 0.18 && g.topOpenDepth <= 0.12) return 'ก';
+        // ม ↔ น (only when lower loop contrast is very clear)
+        if (ocrChar === 'ม' && g.lowerRightInk >= 0.38 && g.lowerLeftInk <= 0.10) return 'น';
+        if (ocrChar === 'น' && g.lowerLeftInk >= 0.38 && g.lowerRightInk <= 0.10) return 'ม';
 
         return ocrChar;
       }
@@ -3444,7 +3793,7 @@
         return analyzeEnclosedWhiteHoles(mask, w, bx1, bx2, by1, by2).count;
       }
 
-      function renderCleanRowCanvas(srcCanvas, y1, y2, x1 = 0, x2 = srcCanvas.width - 1, targetTextH = 54) {
+      function renderCleanRowCanvas(srcCanvas, y1, y2, x1 = 0, x2 = srcCanvas.width - 1, targetTextH = 56) {
         const safeX1 = Math.max(0, x1 - 3);
         const safeY1 = Math.max(0, y1 - 3);
         const safeX2 = Math.min(srcCanvas.width - 1, x2 + 3);
@@ -3467,7 +3816,7 @@
         return c;
       }
 
-      function renderSingleGlyphCanvas(binCanvas, box, targetCharH = 58) {
+      function renderSingleGlyphCanvas(binCanvas, box, targetCharH = 60) {
         const safeX1 = Math.max(0, box.x1 - 3);
         const safeY1 = Math.max(0, box.y1 - 3);
         const safeX2 = Math.min(binCanvas.width - 1, box.x2 + 3);
@@ -3491,7 +3840,7 @@
       }
 
       /* ========================================================================
-         10. 77 PROVINCES MATCHER & THAI PLATE GRAMMAR ENGINE
+         11. 77 PROVINCES MATCHER & THAI PLATE GRAMMAR ENGINE
          ======================================================================== */
       function levenshtein(a, b) {
         const m = a.length, n = b.length;
@@ -3563,7 +3912,6 @@
 
         if (!cleaned) return null;
 
-        // Commercial Truck / Transport Plate (XX-XXXX) — keeps leading 0 after hyphen (e.g. 32-0394)
         const truckHyphen = cleaned.match(/^([1-9][0-9])-([0-9]{4})$/);
         if (truckHyphen) {
           return {
@@ -3747,10 +4095,10 @@
       }
 
       /* ========================================================================
-         11. CHARACTER-BY-CHARACTER & DEDICATED DIGIT WORKER OCR
+         12. MULTI-PASS ENSEMBLE OCR & TEMPORAL STABILITY ENGINE
          ======================================================================== */
       async function recognizeSingleCharBox(binCanvas, binaryMask, box, role) {
-        const charCanvas = renderSingleGlyphCanvas(binCanvas, box, 58);
+        const charCanvas = renderSingleGlyphCanvas(binCanvas, box, 60);
 
         if (role === 'digit' && state.digitWorker) {
           await state.digitWorker.setParameters({
@@ -3788,7 +4136,7 @@
       }
 
       async function recognizeDigitSegment(binCanvas, binaryMask, y1, y2, x1, x2, digitBoxes) {
-        const rowCanvas = renderCleanRowCanvas(binCanvas, y1, y2, x1, x2, 54);
+        const rowCanvas = renderCleanRowCanvas(binCanvas, y1, y2, x1, x2, 56);
         let lineDigits = '';
         let lineConf = 82;
 
@@ -3835,7 +4183,7 @@
         return { digits: lineDigits, conf: lineConf };
       }
 
-      async function runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate) {
+      async function runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate, forceMultiPass = false) {
         const candidates = [];
         let sharedProvince = '';
         const detectedUnitBoxes = [];
@@ -3843,12 +4191,11 @@
 
         const rows = segmentPlateTextRows(binaryMask, binCanvas.width, binCanvas.height);
 
-        // Pre-scan rows to detect which row holds the Province (Row 1 = 3-row Moto; Bottom = Car/Truck)
         const rowTexts = [];
         const rowProvinces = [];
         for (let idx = 0; idx < rows.length; idx++) {
           const band = rows[idx];
-          const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 54);
+          const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 56);
           await state.tesseractWorker.setParameters({
             tessedit_pageseg_mode: '7',
             tessedit_char_whitelist: ''
@@ -3861,7 +4208,6 @@
           if (prov && !sharedProvince) sharedProvince = prov;
         }
 
-        // True 3-row motorcycle plate ALWAYS has Province in the MIDDLE row (rows[1])
         const isThreeRowMoto = rows.length === 3 && Boolean(rowProvinces[1]);
 
         if (rows.length >= 1 && rows.length <= 3) {
@@ -3872,7 +4218,6 @@
           for (let idx = 0; idx < rows.length; idx++) {
             const band = rows[idx];
 
-            // Skip top "THAILAND 01" header if it survived row segmentation
             if (/THAILAND/i.test(rowTexts[idx])) continue;
 
             if (rowProvinces[idx]) {
@@ -3926,13 +4271,11 @@
               }
             }
 
-            // Standard Car / Pickup / Auction / Commercial Truck Row
             const rowUnitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
             for (const b of rowUnitBoxes) {
               detectedUnitBoxes.push({ ...b, kind: b.isHyphen ? 'hyphen' : 'unit' });
             }
 
-            // Check for Commercial Truck Hyphen Pattern: XX-XXXX (2 digits + hyphen + 4 digits)
             const hyphenIdx = rowUnitBoxes.findIndex((b) => b.isHyphen);
             const nonHyphenBoxes = rowUnitBoxes.filter((b) => !b.isHyphen);
             if (hyphenIdx === 2 && nonHyphenBoxes.length === 6) {
@@ -3957,7 +4300,7 @@
             const gapSplit = !isThreeRowMoto ? splitRowAtMainSpaceGap(binaryMask, binCanvas.width, band.y1, band.y2) : null;
             if (gapSplit) {
               const leftCharBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) < gapSplit.splitX);
-              const leftCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, gapSplit.splitX, 56);
+              const leftCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, gapSplit.splitX, 58);
               await state.tesseractWorker.setParameters({
                 tessedit_pageseg_mode: '7',
                 tessedit_char_whitelist: CONSONANT_PREFIX_WHITELIST
@@ -3996,7 +4339,7 @@
               }
             }
 
-            const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 54);
+            const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 56);
             await state.tesseractWorker.setParameters({
               tessedit_pageseg_mode: '7',
               tessedit_char_whitelist: PLATE_WHITELIST
@@ -4016,7 +4359,7 @@
             candidates.push({
               parsed: p1,
               ocrConf: confCount > 0 ? confSum / confCount : 85,
-              bonus: p1.valid ? 24 : 0,
+              bonus: p1.valid ? 22 : 0,
               unitBoxes: detectedUnitBoxes,
               provinceBoxes: detectedProvinceBoxes
             });
@@ -4025,13 +4368,14 @@
 
         const topRowCand = candidates[0];
         const isHighConfComplete = Boolean(
+          !forceMultiPass &&
           topRowCand &&
           topRowCand.parsed.valid &&
           (topRowCand.parsed.province || sharedProvince) &&
-          topRowCand.ocrConf >= 84
+          topRowCand.ocrConf >= 88
         );
 
-        // Run full-plate fallback OCR only when row segmentation needs verification or province recovery
+        // Always verify with full-plate Binary + Grayscale OCR in Photo mode or when confidence < 88%
         if (!isHighConfComplete) {
           await state.tesseractWorker.setParameters({
             tessedit_pageseg_mode: '6',
@@ -4043,28 +4387,39 @@
           candidates.push({
             parsed: p2,
             ocrConf: Number(binFullRes?.data?.confidence || 80),
-            bonus: p2.valid ? 6 : 0,
+            bonus: p2.valid ? 14 : 0,
             unitBoxes: detectedUnitBoxes,
             provinceBoxes: detectedProvinceBoxes
           });
 
-          if (!p2.valid || !sharedProvince) {
-            const grayFullRes = await state.tesseractWorker.recognize(grayCanvas);
-            const p3 = parseAndClassifyThaiPlate(grayFullRes?.data?.text || '', isRedPlate, sharedProvince);
-            if (!sharedProvince && p3.province) sharedProvince = p3.province;
-            candidates.push({
-              parsed: p3,
-              ocrConf: Number(grayFullRes?.data?.confidence || 75),
-              bonus: p3.valid ? 4 : 0,
-              unitBoxes: detectedUnitBoxes,
-              provinceBoxes: detectedProvinceBoxes
-            });
-          }
+          const grayFullRes = await state.tesseractWorker.recognize(grayCanvas);
+          const p3 = parseAndClassifyThaiPlate(grayFullRes?.data?.text || '', isRedPlate, sharedProvince);
+          if (!sharedProvince && p3.province) sharedProvince = p3.province;
+          candidates.push({
+            parsed: p3,
+            ocrConf: Number(grayFullRes?.data?.confidence || 78),
+            bonus: p3.valid ? 12 : 0,
+            unitBoxes: detectedUnitBoxes,
+            provinceBoxes: detectedProvinceBoxes
+          });
         }
 
         for (const c of candidates) {
           if (!c.parsed.province && sharedProvince) {
             c.parsed.province = sharedProvince;
+          }
+        }
+
+        // Consensus boost when two independent OCR passes agree on the exact plate number
+        const plateFreq = new Map();
+        for (const c of candidates) {
+          if (c.parsed.valid) {
+            plateFreq.set(c.parsed.plate, (plateFreq.get(c.parsed.plate) || 0) + 1);
+          }
+        }
+        for (const c of candidates) {
+          if (c.parsed.valid && (plateFreq.get(c.parsed.plate) || 0) >= 2) {
+            c.bonus += 28;
           }
         }
 
@@ -4077,23 +4432,85 @@
         return candidates[0];
       }
 
+      /**
+       * Temporal consensus stabilizer for live camera mode:
+       * Prevents a single shaky frame from overwriting a consistently read valid plate.
+       */
+      function stabilizeCameraReading(parsed, combinedConf) {
+        const now = Date.now();
+        state.camHistory = state.camHistory.filter((item) => now - item.ts < 4200);
+        if (parsed.valid) {
+          state.camHistory.push({
+            ts: now,
+            plate: parsed.plate,
+            province: parsed.province,
+            category: parsed.category,
+            badgeClass: parsed.badgeClass,
+            conf: combinedConf
+          });
+        }
+        if (state.camHistory.length < 2) {
+          return { parsed, conf: combinedConf };
+        }
+
+        const votes = new Map();
+        for (const h of state.camHistory) {
+          const entry = votes.get(h.plate) || { count: 0, maxConf: 0, best: h };
+          entry.count++;
+          if (h.conf > entry.maxConf) {
+            entry.maxConf = h.conf;
+            entry.best = h;
+          }
+          votes.set(h.plate, entry);
+        }
+
+        let winner = null;
+        for (const v of votes.values()) {
+          if (!winner || v.count > winner.count || (v.count === winner.count && v.maxConf > winner.maxConf)) {
+            winner = v;
+          }
+        }
+
+        if (winner && winner.count >= 2 && winner.best.plate !== parsed.plate) {
+          return {
+            parsed: {
+              plate: winner.best.plate,
+              province: winner.best.province || parsed.province,
+              category: winner.best.category,
+              badgeClass: winner.best.badgeClass,
+              valid: true,
+              score: 100
+            },
+            conf: winner.maxConf
+          };
+        }
+
+        return { parsed, conf: combinedConf };
+      }
+
       function clearNoPlateDetectionUi() {
         state.lastRenderGeometry = null;
         const ctx = el.overlayCanvas.getContext('2d');
         ctx.clearRect(0, 0, el.overlayCanvas.width, el.overlayCanvas.height);
         el.stageOverlayBadge.textContent = state.mode === 'camera' ? 'กำลังค้นหาป้ายทะเบียน...' : 'ไม่พบป้ายทะเบียนในภาพ';
-        if (state.mode === 'camera' && state.emptyCamFrames >= 2 && document.activeElement !== el.manualPlateInput) {
-          el.detectedPlateText.textContent = '— —';
-          el.detectedProvinceText.textContent = 'จังหวัด: —';
-          el.detectedPlateType.textContent = 'รอการตรวจจับป้าย';
-          el.plateBadgeBox.className = 'plate-badge-box';
-          el.metaConfidence.textContent = 'ความมั่นใจ: —';
-          el.metaLatency.textContent = 'เวลา: —';
+
+        if (state.mode === 'photo' || (state.mode === 'camera' && state.emptyCamFrames >= 3)) {
+          state.camHistory = [];
+          setDetectionVisualStatus('idle', '');
+          clearCropCanvases();
+          if (document.activeElement !== el.manualPlateInput) {
+            el.detectedPlateText.textContent = '— —';
+            el.detectedProvinceText.textContent = 'จังหวัด: —';
+            el.detectedPlateType.textContent = 'รอการตรวจจับป้าย';
+            el.metaConfidence.textContent = 'ความมั่นใจ: —';
+            el.metaLatency.textContent = 'เวลา: —';
+          }
         }
       }
 
-      async function analyzeFrame(sourceEl, isManualTrigger = false) {
+      async function analyzeFrame(rawSourceEl, isManualTrigger = false) {
         if (state.isAnalyzing) return;
+        const sourceEl = getZoomedAnalysisSource(rawSourceEl);
         const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width;
         const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height;
         if (!srcW || !srcH) return;
@@ -4103,6 +4520,7 @@
         el.stageOverlayBadge.textContent = 'กำลังวิเคราะห์ป้าย...';
 
         if (isManualTrigger) {
+          state.camHistory = [];
           el.manualPlateInput.value = '';
           el.manualProvinceInput.value = '';
         }
@@ -4137,6 +4555,34 @@
             return;
           }
 
+          if (!state.tesseractWorker) {
+            showToast('ระบบ OCR กำลังเตรียมพร้อม กรุณารอสักครู่');
+            return;
+          }
+
+          const bestResult = await withTimeout(
+            runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate, state.mode === 'photo' || isManualTrigger),
+            12000,
+            'OCR timeout'
+          );
+          let { parsed, ocrConf } = bestResult;
+          const { unitBoxes = [], provinceBoxes = [] } = bestResult;
+
+          // Strict anti-false-positive gate: reject non-plate background/floor clutter
+          if (!isYoloConfirmed && !parsed.valid && !parsed.province) {
+            state.emptyCamFrames++;
+            clearNoPlateDetectionUi();
+            return;
+          }
+          if (isYoloConfirmed && !parsed.valid && !parsed.province && bestBox.conf < 0.55) {
+            state.emptyCamFrames++;
+            clearNoPlateDetectionUi();
+            return;
+          }
+
+          state.emptyCamFrames = 0;
+
+          // Render "ภาพตัดป้าย" and "ภาพดัดตรง + สกัดตัวอักษร"
           el.cropRawCanvas.width = bestBox.w;
           el.cropRawCanvas.height = bestBox.h;
           el.cropRawCanvas.getContext('2d').drawImage(rawCrop, 0, 0);
@@ -4144,26 +4590,6 @@
           el.cropBinaryCanvas.width = pW;
           el.cropBinaryCanvas.height = pH;
           el.cropBinaryCanvas.getContext('2d').drawImage(binCanvas, 0, 0);
-
-          if (!state.tesseractWorker) {
-            showToast('ระบบ OCR กำลังเตรียมพร้อม กรุณารอสักครู่');
-            return;
-          }
-
-          const bestResult = await withTimeout(
-            runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate),
-            12000,
-            'OCR timeout'
-          );
-          const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = bestResult;
-
-          if (!isYoloConfirmed && !parsed.province && (!parsed.valid || ocrConf < 74)) {
-            state.emptyCamFrames++;
-            clearNoPlateDetectionUi();
-            return;
-          }
-
-          state.emptyCamFrames = 0;
 
           const plateQuads = [
             {
@@ -4193,15 +4619,24 @@
           };
           drawBoundingPolygons(srcW, srcH, boxes, plateQuads, mappedCharPolys, mappedProvPolys);
 
-          const combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.30 + ocrConf * 0.70) * 10) / 10);
+          let combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.30 + ocrConf * 0.70) * 10) / 10);
+
+          if (state.mode === 'camera' && !isManualTrigger) {
+            const stable = stabilizeCameraReading(parsed, combinedConf);
+            parsed = stable.parsed;
+            combinedConf = stable.conf;
+          }
+
           const elapsed = Math.round(performance.now() - t0);
+
+          // Set Green Status Border across ภาพตัดป้าย, ภาพดัดตรง + สกัดตัวอักษร, and ผลการอ่านป้าย
+          setDetectionVisualStatus(parsed.valid ? 'green' : 'amber', parsed.badgeClass || '');
 
           el.detectedPlateText.textContent = parsed.plate;
           el.detectedProvinceText.textContent = `จังหวัด: ${parsed.province || 'ไม่ระบุ'}`;
           el.detectedPlateType.textContent = parsed.category;
-          el.plateBadgeBox.className = 'plate-badge-box ' + (parsed.badgeClass || '');
           el.metaConfidence.textContent = `ความมั่นใจ: ${combinedConf}%`;
-          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector}${quadInfo.isSkewed ? ` (มุมเอียง ${quadInfo.tiltDeg}°)` : ''}`;
+          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector}${quadInfo.isSkewed ? ` (เอียง ${quadInfo.tiltDeg}°)` : ''}`;
           el.metaLatency.textContent = `เวลา: ${elapsed} ms`;
           el.stageOverlayBadge.textContent = parsed.valid ? `พบป้าย: ${parsed.plate}` : 'ตรวจสอบความถูกต้อง';
 
@@ -4219,7 +4654,7 @@
               category: parsed.category,
               confidence: combinedConf,
               detector,
-              sourceMode: state.mode === 'camera' ? 'กล้องสด' : 'รูปภาพ'
+              sourceMode: state.mode === 'camera' ? `กล้องสด (${state.zoom.current.toFixed(1)}x)` : 'รูปภาพ'
             };
 
             if (state.mode === 'camera' && state.settings.autoSave === 'auto' && combinedConf >= 82) {
@@ -4302,22 +4737,22 @@
           ctx.restore();
         });
 
-        // 3. Outer License Plate Slanted Polygon (Teal)
+        // 3. Outer License Plate Slanted Polygon (Emerald Green)
         if (plateQuads && plateQuads.length > 0) {
           plateQuads.forEach((pq, idx) => {
             ctx.save();
-            ctx.strokeStyle = idx === 0 ? '#2dd4bf' : '#fbbf24';
-            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = idx === 0 ? '#22c55e' : '#fbbf24';
+            ctx.lineWidth = 2.6;
             strokeQuadPolygon(ctx, pq.pts, offsetX, offsetY, scale);
 
             const x = offsetX + pq.pts[0].x * scale;
             const y = offsetY + pq.pts[0].y * scale;
-            ctx.fillStyle = 'rgba(15, 20, 23, 0.85)';
+            ctx.fillStyle = 'rgba(15, 20, 23, 0.88)';
             const label = `กรอบป้าย ${Math.round(pq.conf * 100)}%`;
             ctx.font = 'bold 11px sans-serif';
             const tw = ctx.measureText(label).width + 10;
             ctx.fillRect(x, Math.max(0, y - 20), tw, 18);
-            ctx.fillStyle = '#2dd4bf';
+            ctx.fillStyle = '#4ade80';
             ctx.fillText(label, x + 5, Math.max(13, y - 7));
             ctx.restore();
           });
@@ -4327,20 +4762,21 @@
             const y = offsetY + b.y * scale;
             const w = b.w * scale;
             const h = b.h * scale;
-            ctx.strokeStyle = idx === 0 ? '#2dd4bf' : '#fbbf24';
-            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = idx === 0 ? '#22c55e' : '#fbbf24';
+            ctx.lineWidth = 2.6;
             ctx.strokeRect(x, y, w, h);
           });
         }
       }
 
       /* ========================================================================
-         12. CAMERA, TORCH & PHOTO CONTROLLERS
+         13. CAMERA, LENS ZOOM, TORCH & PHOTO CONTROLLERS
          ======================================================================== */
       function switchMode(newMode) {
         if (state.mode === newMode) return;
         state.mode = newMode;
         state.emptyCamFrames = 0;
+        state.camHistory = [];
 
         const isCam = newMode === 'camera';
         el.tabCamera.classList.toggle('active', isCam);
@@ -4348,6 +4784,7 @@
         el.tabPhoto.classList.toggle('active', !isCam);
         el.tabPhoto.setAttribute('aria-selected', String(!isCam));
 
+        el.cameraZoomBar.hidden = !isCam;
         el.cameraControls.hidden = !isCam;
         el.photoControls.hidden = isCam;
 
@@ -4359,9 +4796,11 @@
           el.cameraVideo.hidden = !state.cameraStream;
           el.stagePlaceholder.hidden = Boolean(state.cameraStream);
           el.stageOverlayBadge.textContent = state.cameraStream ? 'กำลังสแกนสด' : 'โหมดกล้องสด';
+          el.stageZoomBadge.hidden = !state.cameraStream;
         } else {
           stopCamera();
           el.cameraVideo.hidden = true;
+          el.stageZoomBadge.hidden = true;
           el.previewImg.hidden = !el.previewImg.src;
           el.stagePlaceholder.hidden = Boolean(el.previewImg.src);
           el.stageOverlayBadge.textContent = 'โหมดสแกนจากรูปภาพ';
@@ -4383,20 +4822,42 @@
           const stream = await navigator.mediaDevices.getUserMedia({
             video: {
               facingMode: { ideal: 'environment' },
-              width: { ideal: 1280 },
-              height: { ideal: 720 }
+              width: { ideal: 1920, min: 1280 },
+              height: { ideal: 1080, min: 720 }
             },
             audio: false
           });
 
           state.cameraStream = stream;
           state.emptyCamFrames = 0;
+          state.camHistory = [];
           el.cameraVideo.srcObject = stream;
           await el.cameraVideo.play();
 
           const track = stream.getVideoTracks()[0];
           const caps = track && track.getCapabilities ? track.getCapabilities() : {};
           el.btnToggleTorch.disabled = !caps.torch;
+
+          // Configure Native Hardware Zoom + Digital ROI Zoom bounds
+          if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
+            state.zoom.nativeSupported = true;
+            state.zoom.nativeMax = caps.zoom.max;
+            state.zoom.min = Math.max(1.0, caps.zoom.min || 1.0);
+            state.zoom.max = Math.max(5.0, Math.min(8.0, caps.zoom.max));
+            state.zoom.step = caps.zoom.step && caps.zoom.step <= 0.2 ? caps.zoom.step : 0.1;
+          } else {
+            state.zoom.nativeSupported = false;
+            state.zoom.nativeMax = 1.0;
+            state.zoom.min = 1.0;
+            state.zoom.max = 5.0;
+            state.zoom.step = 0.1;
+          }
+
+          el.cameraZoomSlider.min = String(state.zoom.min);
+          el.cameraZoomSlider.max = String(state.zoom.max);
+          el.cameraZoomSlider.step = String(state.zoom.step);
+          setZoomControlsEnabled(true);
+          await setCameraZoom(state.settings.preferredZoom || 1.0, false);
 
           el.cameraVideo.hidden = false;
           el.previewImg.hidden = true;
@@ -4409,7 +4870,7 @@
             if (state.cameraStream && !document.hidden) {
               analyzeFrame(el.cameraVideo, false);
             }
-          }, 1200);
+          }, 800);
         } catch (err) {
           console.error('Camera start failed:', err);
           showToast('ไม่สามารถเปิดกล้องได้ โปรดตรวจสอบสิทธิ์การใช้กล้อง');
@@ -4440,6 +4901,10 @@
         state.torchOn = false;
         el.btnToggleTorch.classList.remove('btn-torch-on');
         el.btnToggleTorch.disabled = true;
+
+        state.zoom.digitalFactor = 1.0;
+        el.cameraVideo.style.transform = '';
+        setZoomControlsEnabled(false);
 
         if (state.cameraStream) {
           state.cameraStream.getTracks().forEach((t) => t.stop());
@@ -4487,7 +4952,7 @@
       }
 
       /* ========================================================================
-         13. DATA NORMALIZATION & 2-WAY CROSS-DEVICE GOOGLE SHEETS SYNC
+         14. DATA NORMALIZATION & 2-WAY CROSS-DEVICE GOOGLE SHEETS SYNC
          ======================================================================== */
       function sanitizePlateInput(raw) {
         return String(raw || '')
@@ -4709,7 +5174,7 @@
       }
 
       /* ========================================================================
-         14. ADMIN EDIT / DELETE & CSV EXPORT
+         15. ADMIN EDIT / DELETE & CSV EXPORT
          ======================================================================== */
       function openAdminModal(recordId) {
         const rec = state.logs.find((r) => r.id === recordId);
@@ -4816,7 +5281,7 @@
       }
 
       /* ========================================================================
-         15. EVENT BINDINGS & STARTUP
+         16. EVENT BINDINGS & STARTUP
          ======================================================================== */
       function bindEvents() {
         el.tabCamera.addEventListener('click', () => switchMode('camera'));
@@ -4827,6 +5292,47 @@
         el.btnCaptureNow.addEventListener('click', () => {
           if (state.cameraStream) analyzeFrame(el.cameraVideo, true);
         });
+
+        // Camera Lens Zoom Controls (Preset Buttons + Range Slider + Pinch Gesture)
+        el.zoomPresetBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const z = parseFloat(btn.getAttribute('data-zoom') || '1');
+            setCameraZoom(z, true);
+            triggerHaptic(15);
+          });
+        });
+
+        el.cameraZoomSlider.addEventListener('input', () => {
+          const z = parseFloat(el.cameraZoomSlider.value || '1');
+          setCameraZoom(z, true);
+        });
+
+        el.stageBox.addEventListener('touchstart', (e) => {
+          if (state.mode === 'camera' && state.cameraStream && e.touches.length === 2) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            state.pinchStartDist = Math.hypot(dx, dy);
+            state.pinchStartZoom = state.zoom.current;
+          }
+        }, { passive: true });
+
+        el.stageBox.addEventListener('touchmove', (e) => {
+          if (state.mode === 'camera' && state.cameraStream && e.touches.length === 2 && state.pinchStartDist > 10) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            const ratio = dist / state.pinchStartDist;
+            setCameraZoom(state.pinchStartZoom * ratio, false);
+          }
+        }, { passive: true });
+
+        el.stageBox.addEventListener('touchend', () => {
+          if (state.pinchStartDist > 0) {
+            state.pinchStartDist = 0;
+            state.settings.preferredZoom = state.zoom.current;
+            saveJson(STORAGE_KEYS.SETTINGS, state.settings);
+          }
+        }, { passive: true });
 
         el.btnChoosePhoto.addEventListener('click', () => el.filePicker.click());
         el.filePicker.addEventListener('change', handlePhotoSelected);
@@ -4870,6 +5376,7 @@
         el.btnCloseSettings.addEventListener('click', closeAllModals);
         el.btnSaveSettings.addEventListener('click', () => {
           state.settings = {
+            ...state.settings,
             checkpoint: el.checkpointInput.value.trim() || 'Gate-1',
             autoSave: el.autoSaveSelect.value === 'auto' ? 'auto' : 'manual'
           };
@@ -4882,50 +5389,48 @@
         el.btnConfirmEdit.addEventListener('click', () => submitAdminMutation('update'));
         el.btnConfirmDelete.addEventListener('click', () => submitAdminMutation('delete'));
 
-        // Backdrop click & Escape key modal dismissal
-        [el.settingsModal, el.adminActionModal, el.iosInstallModal].forEach((modal) => {
-          modal.addEventListener('click', (e) => {
-            if (e.target === modal) closeAllModals();
+        [el.settingsModal, el.adminActionModal, el.iosInstallModal].forEach((backdrop) => {
+          backdrop.addEventListener('click', (e) => {
+            if (e.target === backdrop) closeAllModals();
           });
         });
 
         document.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape') {
-            closeAllModals();
-          }
+          if (e.key === 'Escape') closeAllModals();
         });
 
         window.addEventListener('resize', syncViewportClasses);
-        window.addEventListener('orientationchange', () => setTimeout(syncViewportClasses, 120));
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) pullLatestFromSheets(true);
-        });
+        window.addEventListener('orientationchange', syncViewportClasses);
         window.addEventListener('online', () => {
+          showToast('กลับมาออนไลน์แล้ว กำลังซิงก์ข้อมูล...');
           pullLatestFromSheets(true);
         });
-        window.addEventListener('beforeunload', () => {
-          stopCamera();
-          if (state.activeObjectUrl) URL.revokeObjectURL(state.activeObjectUrl);
+
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && navigator.onLine) {
+            pullLatestFromSheets(true);
+          }
         });
       }
 
-      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
-        try { screen.orientation.unlock(); } catch {}
+      function bootstrap() {
+        setupDynamicManifest();
+        populateProvinceDatalist();
+        syncViewportClasses();
+        setDetectionVisualStatus('idle', '');
+        bindEvents();
+        renderLogs();
+        initEngines();
+        pullLatestFromSheets(true);
+
+        state.autoSyncTimerId = setInterval(() => {
+          if (!document.hidden && navigator.onLine) {
+            pullLatestFromSheets(true);
+          }
+        }, 25000);
       }
 
-      syncViewportClasses();
-      setupDynamicManifest();
-      populateProvinceDatalist();
-      bindEvents();
-      if (state.logs.length > 0) renderLogs();
-      initEngines();
-
-      pullLatestFromSheets(true);
-      state.autoSyncTimerId = setInterval(() => {
-        if (!document.hidden && navigator.onLine) {
-          pullLatestFromSheets(true);
-        }
-      }, 30000);
+      bootstrap();
     })();
   </script>
 </body>
