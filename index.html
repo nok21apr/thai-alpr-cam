@@ -4121,7 +4121,11 @@
           for (let len = Math.min(7, compactChars.length - start); len >= 3; len--) {
             const sub = compactChars.slice(start, start + len).join('');
             const match = tryMatchPlateCandidate(sub, detectedProvince, isRedPlate);
-            if (match) return match;
+            if (match) {
+              const dropped = compactChars.length - len;
+              if (dropped > 0) { match.partial = true; match.score -= dropped * 6; }
+              return match;
+            }
           }
         }
 
@@ -4160,7 +4164,7 @@
           let ch = (res?.data?.text || '').replace(/[^0-9]/g, '').trim();
           ch = ch ? ch[0] : '';
           ch = verifySingleDigitWithTopology(ch, binaryMask, binCanvas.width, box);
-          return { char: ch, conf: Number(res?.data?.confidence || 85) };
+          return { char: ch, conf: Number(res?.data?.confidence || 60) };
         }
 
         let whitelist = PLATE_WHITELIST;
@@ -4183,7 +4187,7 @@
           ch = disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, box);
         }
 
-        return { char: ch, conf: Number(res?.data?.confidence || 82) };
+        return { char: ch, conf: Number(res?.data?.confidence || 60) };
       }
 
       async function recognizeDigitSegment(binCanvas, binaryMask, y1, y2, x1, x2, digitBoxes) {
@@ -4198,7 +4202,7 @@
           });
           const rLine = await state.digitWorker.recognize(rowCanvas);
           lineDigits = (rLine?.data?.text || '').replace(/[^0-9]/g, '').trim();
-          lineConf = Number(rLine?.data?.confidence || 85);
+          lineConf = Number(rLine?.data?.confidence || 60);
         } else {
           await state.tesseractWorker.setParameters({
             tessedit_pageseg_mode: '7',
@@ -4206,7 +4210,7 @@
           });
           const rLine = await state.tesseractWorker.recognize(rowCanvas);
           lineDigits = (rLine?.data?.text || '').replace(/[^0-9]/g, '').trim();
-          lineConf = Number(rLine?.data?.confidence || 80);
+          lineConf = Number(rLine?.data?.confidence || 60);
         }
 
         if (lineDigits.length === digitBoxes.length && digitBoxes.length >= 1) {
@@ -4385,7 +4389,7 @@
 
               if (leftTxt && rightSeg.digits) {
                 rowPlateParts.push(leftTxt + rightSeg.digits);
-                confSum += (Number(leftRes?.data?.confidence || 80) + rightSeg.conf) / 2;
+                confSum += (Number(leftRes?.data?.confidence || 60) + rightSeg.conf) / 2;
                 confCount++;
                 continue;
               }
@@ -4400,7 +4404,7 @@
             const strictLine = (plateRes?.data?.text || rowTexts[idx]).trim();
             if (strictLine) {
               rowPlateParts.push(strictLine);
-              confSum += Number(plateRes?.data?.confidence || 80);
+              confSum += Number(plateRes?.data?.confidence || 60);
               confCount++;
             }
           }
@@ -4438,7 +4442,7 @@
           if (!sharedProvince && p2.province) sharedProvince = p2.province;
           candidates.push({
             parsed: p2,
-            ocrConf: Number(binFullRes?.data?.confidence || 80),
+            ocrConf: Number(binFullRes?.data?.confidence || 60),
             bonus: p2.valid ? 14 : 0,
             unitBoxes: detectedUnitBoxes,
             provinceBoxes: detectedProvinceBoxes
@@ -4449,7 +4453,7 @@
           if (!sharedProvince && p3.province) sharedProvince = p3.province;
           candidates.push({
             parsed: p3,
-            ocrConf: Number(grayFullRes?.data?.confidence || 78),
+            ocrConf: Number(grayFullRes?.data?.confidence || 60),
             bonus: p3.valid ? 12 : 0,
             unitBoxes: detectedUnitBoxes,
             provinceBoxes: detectedProvinceBoxes
@@ -4502,7 +4506,7 @@
         const parsed = parseAndClassifyThaiPlate(grayRes?.data?.text || '', isRedPlate, sharedProvince);
         return {
           parsed,
-          ocrConf: Number(grayRes?.data?.confidence || 75)
+          ocrConf: Number(grayRes?.data?.confidence || 60)
         };
       }
 
@@ -4578,7 +4582,7 @@
           const matchesGrayCrop = Boolean(normBinaryPlate && normGrayPlate && normBinaryPlate === normGrayPlate);
           const matchesMultiPass = Boolean(
             ocrRes.parsed.valid &&
-            (ocrRes.consensusCount >= 2 || ocrRes.ocrConf >= 85) &&
+            (ocrRes.consensusCount >= 2 || (ocrRes.ocrConf >= 85 && !ocrRes.parsed.partial)) &&
             (ocrRes.parsed.province || ocrRes.sharedProvince || isYoloConfirmed)
           );
           const isConsistent = matchesGrayCrop || matchesMultiPass;
@@ -4632,7 +4636,6 @@
         state.isFrameLocked = false;
         state.pipelinePhase = state.cameraStream ? 'SCANNING' : 'IDLE';
         state.emptyCamFrames = 0;
-        state.camHistory = [];
 
         if (state.mode === 'camera') {
           el.btnCaptureNow.textContent = 'จับภาพทันที';
@@ -4831,7 +4834,17 @@
               sourceMode: state.mode === 'camera' ? `กล้องสด (${state.zoom.current.toFixed(1)}x)` : 'รูปภาพ'
             };
 
-            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && isConsistent && combinedConf >= 82) {
+            // ยืนยันข้ามเฟรม: บันทึกอัตโนมัติเมื่ออ่านได้ตรงกัน 2 ครั้งภายใน 20 วินาที
+            let confirmed = true;
+            if (state.mode === 'camera' && !isManualTrigger) {
+              const now = Date.now();
+              state.camHistory = state.camHistory.filter((h) => now - h.t < 20000).slice(-4);
+              state.camHistory.push({ plate: parsed.plate, t: now });
+              confirmed = state.camHistory.filter((h) => h.plate === parsed.plate).length >= 2;
+            }
+            const awaitingVote = !confirmed && state.mode === 'camera' && state.settings.autoSave === 'auto';
+            if (awaitingVote) el.stageOverlayBadge.textContent = `อ่านได้ ${parsed.plate} • รอยืนยันอีก 1 ครั้ง`;
+            if (state.mode === 'camera' && state.settings.autoSave === 'auto' && isConsistent && confirmed && combinedConf >= 78) {
               const lastTs = state.recentAutoSaved.get(parsed.plate) || 0;
               if (Date.now() - lastTs > 60000) {
                 state.recentAutoSaved.set(parsed.plate, Date.now());
@@ -4841,6 +4854,8 @@
               state.autoUnlockTimerId = setTimeout(() => {
                 unlockPipelineForNextScan(false);
               }, 2400);
+            } else if (awaitingVote) {
+              state.autoUnlockTimerId = setTimeout(() => unlockPipelineForNextScan(false), 700);
             }
           } else {
             state.isFrameLocked = false;
@@ -5193,7 +5208,7 @@
             plate,
             province,
             category: category || inferCategoryFromPlate(plate),
-            confidence: Number(confidence || 100),
+            confidence: Number(confidence ?? 100),
             checkpoint: state.settings.checkpoint,
             source: sourceMode || 'บันทึกด้วยตนเอง',
             synced: false
@@ -5230,7 +5245,15 @@
         return 'รถยนต์ส่วนบุคคล / จยย.';
       }
 
-      async function flushSyncQueue() {
+      function flushSyncQueue() {
+        // กันการส่งซ้อน ซึ่งทำให้แถวซ้ำหรือรายการในคิวหาย
+        if (!state.flushPromise) {
+          state.flushPromise = drainSyncQueue().finally(() => { state.flushPromise = null; });
+        }
+        return state.flushPromise;
+      }
+
+      async function drainSyncQueue() {
         if (!GAS_WEB_APP_URL || state.syncQueue.length === 0 || !navigator.onLine) {
           return;
         }
@@ -5245,7 +5268,10 @@
             });
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
 
-            const resJson = await resp.json().catch(() => ({ ok: true }));
+            const body = await resp.text();
+            if (/^\s*</.test(body)) throw new Error('Server returned HTML, keeping item in queue');
+            let resJson = { ok: true };
+            try { resJson = JSON.parse(body); } catch {}
             if (resJson && (resJson.ok === false || resJson.status === 'error')) {
               throw new Error(resJson.error || resJson.message || 'Server error');
             }
@@ -5468,7 +5494,7 @@
         const headers = ['Timestamp', 'Plate', 'Province', 'Category', 'Confidence', 'Checkpoint', 'Source', 'RecordID', 'Synced'];
         const rows = state.logs.map((r) => [
           r.timestamp, r.plate, r.province || '', r.category, r.confidence, r.checkpoint, r.source, r.id, r.synced ? 'YES' : 'PENDING'
-        ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+        ].map((v) => `"${String(v ?? '').replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"`).join(','));
 
         const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
