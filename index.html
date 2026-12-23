@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Thai ALPR" />
-  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX และ Multi-Pass Row OCR เชื่อมต่อ Google Sheets" />
+  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX และ Character-Level OCR เชื่อมต่อ Google Sheets" />
   <title>Thai ALPR Vision — ระบบอ่านป้ายทะเบียนอัตโนมัติ</title>
 
   <link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230f172a'/%3E%3Cstop offset='100%25' stop-color='%23115e59'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='30' fill='url(%23g)'/%3E%3Cpath d='M22 42V28a6 6 0 0 1 6-6h14M106 42V28a6 6 0 0 0-6-6H86M22 86v14a6 6 0 0 0 6 6h14M106 86v14a6 6 0 0 1-6 6H86' fill='none' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Crect x='26' y='44' width='76' height='40' rx='8' fill='%23f8fafc' stroke='%230f172a' stroke-width='3'/%3E%3Ctext x='64' y='71' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='21' fill='%230f172a'%3EALPR%3C/text%3E%3Cline x1='18' y1='64' x2='110' y2='64' stroke='%2338bdf8' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
@@ -964,7 +964,7 @@
                 type="text"
                 id="manualPlateInput"
                 class="text-input"
-                placeholder="เช่น สยท 222, ฆษ 8822, 32-0394"
+                placeholder="เช่น สยท 222, 1กธ 9586, ฆษ 8822"
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
@@ -1316,8 +1316,8 @@
         root.classList.toggle('is-portrait', !isLandscape);
         root.classList.toggle('is-compact-height', isLandscape && h <= 540);
         if (state.lastRenderGeometry) {
-          const { srcW, srcH, boxes } = state.lastRenderGeometry;
-          drawBoundingBoxes(srcW, srcH, boxes);
+          const { srcW, srcH, boxes, charBoxes, provinceBoxes } = state.lastRenderGeometry;
+          drawBoundingBoxes(srcW, srcH, boxes, charBoxes, provinceBoxes);
         }
       }
 
@@ -1872,7 +1872,17 @@
         }
         bctx.putImageData(binImg, 0, 0);
 
-        return { grayCanvas, binCanvas, binaryMask, width: w, height: h, isRedPlate };
+        return {
+          grayCanvas,
+          binCanvas,
+          binaryMask,
+          width: w,
+          height: h,
+          targetW,
+          targetH,
+          quietPad,
+          isRedPlate
+        };
       }
 
       function normalizeContrast(arr, lowPct, highPct) {
@@ -1979,7 +1989,7 @@
       }
 
       /* ========================================================================
-         8. TEXT ROW SEGMENTATION, GAP SPLITTING & TOPOLOGICAL DIGIT CHECK
+         8. ROW SEGMENTATION, PER-CHARACTER/DIGIT BOXES & SHAPE TOPOLOGY
          ======================================================================== */
       function segmentPlateTextRows(mask, w, h) {
         const minRowInk = Math.max(6, Math.round(w * 0.02));
@@ -2032,9 +2042,124 @@
       }
 
       /**
-       * Finds the wide center space gap on 2-row plates (e.g., 'ฆษ' | '8822' or '5กข' | '2662')
-       * so the right-side digits can be read with DIGITS_ONLY_WHITELIST (never misreading 8 as ษ).
+       * Extracts individual bounding boxes for every Thai letter, hyphen, and digit
+       * inside a text row using 8-connected components + smart Thai multi-stem merging.
        */
+      function extractCharBoxesInRow(mask, w, y1, y2) {
+        const rowH = y2 - y1 + 1;
+        const subH = rowH;
+        const visited = new Uint8Array(w * subH);
+        const rawBoxes = [];
+
+        for (let y = y1; y <= y2; y++) {
+          for (let x = 6; x < w - 6; x++) {
+            const idx = (y - y1) * w + x;
+            if (!mask[y * w + x] || visited[idx]) continue;
+
+            let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+            const stack = [idx];
+            visited[idx] = 1;
+
+            while (stack.length > 0) {
+              const curr = stack.pop();
+              area++;
+              const sy = Math.floor(curr / w);
+              const sx = curr - sy * w;
+              const gy = sy + y1;
+              if (sx < minX) minX = sx;
+              if (sx > maxX) maxX = sx;
+              if (gy < minY) minY = gy;
+              if (gy > maxY) maxY = gy;
+
+              for (let dy = -1; dy <= 1; dy++) {
+                const nsy = sy + dy;
+                if (nsy < 0 || nsy >= subH) continue;
+                for (let dx = -1; dx <= 1; dx++) {
+                  if (dx === 0 && dy === 0) continue;
+                  const nsx = sx + dx;
+                  if (nsx < 4 || nsx >= w - 4) continue;
+                  const nidx = nsy * w + nsx;
+                  if (!visited[nidx] && mask[(nsy + y1) * w + nsx]) {
+                    visited[nidx] = 1;
+                    stack.push(nidx);
+                  }
+                }
+              }
+            }
+
+            const bw = maxX - minX + 1;
+            const bh = maxY - minY + 1;
+            const centerRelY = ((minY + maxY) / 2 - y1) / Math.max(1, rowH);
+            const isHyphen = bw >= 7 && bh >= 3 && bh < rowH * 0.45 && centerRelY >= 0.32 && centerRelY <= 0.68;
+
+            if (area >= 18 && (bh >= rowH * 0.24 || isHyphen)) {
+              rawBoxes.push({ x1: minX, y1: minY, x2: maxX, y2: maxY, w: bw, h: bh, isHyphen });
+            }
+          }
+        }
+
+        rawBoxes.sort((a, b) => a.x1 - b.x1);
+
+        const merged = [];
+        for (const box of rawBoxes) {
+          if (merged.length === 0) {
+            merged.push({ ...box });
+            continue;
+          }
+          const prev = merged[merged.length - 1];
+          const overlapX = Math.max(0, Math.min(prev.x2, box.x2) - Math.max(prev.x1, box.x1) + 1);
+          const minW = Math.min(prev.w, box.w);
+          const gapX = box.x1 - prev.x2 - 1;
+          const combinedW = Math.max(prev.x2, box.x2) - Math.min(prev.x1, box.x1) + 1;
+
+          // Merge detached base/diacritic (e.g., ฐ, ญ) OR multi-stem Thai glyph (e.g., ฆ, ษ)
+          const isVerticalPart = overlapX >= minW * 0.32 && !prev.isHyphen && !box.isHyphen;
+          const isCloseMultiStem = !prev.isHyphen && !box.isHyphen && gapX <= 4 && combinedW <= rowH * 1.12;
+
+          if (isVerticalPart || isCloseMultiStem) {
+            prev.x1 = Math.min(prev.x1, box.x1);
+            prev.y1 = Math.min(prev.y1, box.y1);
+            prev.x2 = Math.max(prev.x2, box.x2);
+            prev.y2 = Math.max(prev.y2, box.y2);
+            prev.w = prev.x2 - prev.x1 + 1;
+            prev.h = prev.y2 - prev.y1 + 1;
+          } else {
+            merged.push({ ...box });
+          }
+        }
+
+        return merged;
+      }
+
+      function getRowHorizontalBounds(mask, w, y1, y2) {
+        let minX = w, maxX = 0;
+        for (let y = y1; y <= y2; y++) {
+          for (let x = 8; x < w - 8; x++) {
+            if (mask[y * w + x]) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+            }
+          }
+        }
+        if (maxX <= minX) return null;
+        return { x1: minX, y1, x2: maxX, y2 };
+      }
+
+      function mapPrepBoxToSource(prepBox, bestBox, prepMeta) {
+        const { targetW, targetH, quietPad } = prepMeta;
+        const normX1 = Math.max(0, Math.min(1, (prepBox.x1 - quietPad) / targetW));
+        const normY1 = Math.max(0, Math.min(1, (prepBox.y1 - quietPad) / targetH));
+        const normX2 = Math.max(0, Math.min(1, (prepBox.x2 + 1 - quietPad) / targetW));
+        const normY2 = Math.max(0, Math.min(1, (prepBox.y2 + 1 - quietPad) / targetH));
+
+        return {
+          x: bestBox.x + normX1 * bestBox.w,
+          y: bestBox.y + normY1 * bestBox.h,
+          w: Math.max(4, (normX2 - normX1) * bestBox.w),
+          h: Math.max(4, (normY2 - normY1) * bestBox.h)
+        };
+      }
+
       function splitRowAtMainSpaceGap(mask, w, y1, y2) {
         const rowH = y2 - y1 + 1;
         const colHasInk = new Uint8Array(w);
@@ -2061,7 +2186,6 @@
         }
         if (inRun) rawRuns.push({ x1: sx, x2: w - 1 });
 
-        // Merge multi-stem Thai characters (e.g., ฆ, ษ) whose internal stems are <= 6px apart
         const glyphs = [];
         for (const r of rawRuns) {
           if (glyphs.length > 0 && r.x1 - glyphs[glyphs.length - 1].x2 <= 6) {
@@ -2098,7 +2222,6 @@
           const leftCount = g.idx + 1;
           const rightCount = glyphs.length - leftCount;
           if (leftCount < 2 || leftCount > 3 || rightCount < 1 || rightCount > 4) continue;
-          // Ignore gaps adjacent to a short hyphen '-' (truck plates like 32-0394)
           if (g.leftH < rowH * 0.55 || g.rightH < rowH * 0.55) continue;
           if (!bestGap || g.width > bestGap.width) bestGap = g;
         }
@@ -2113,40 +2236,56 @@
       }
 
       /**
-       * Topological check for Row 3 pure digits: '8' has enclosed white loops; '2' has 0 enclosed loops.
-       * Prevents thick stencil '222' from ever being misread as '888'.
+       * Topological verification on a single digit box:
+       * '8' MUST have >= 1 enclosed white loop; '2' has 0 enclosed white loops.
        */
-      function verifyDigitsWithHoleTopology(digitStr, mask, w, y1, y2) {
-        if (!digitStr || !digitStr.includes('8')) return digitStr;
+      function verifySingleDigitWithTopology(digitChar, mask, w, box) {
+        if (digitChar !== '8') return digitChar;
+        const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
+        return holes === 0 ? '2' : '8';
+      }
 
-        const colHasInk = new Uint8Array(w);
-        for (let x = 2; x < w - 2; x++) {
-          let cnt = 0;
-          for (let y = y1; y <= y2; y++) {
-            if (mask[y * w + x]) cnt++;
+      /**
+       * Distinguishes 'ธ' vs 'จ' on single Thai consonant boxes:
+       * 'ธ' has an open top-center valley (topOpenDepth >= 0.48) and 0 enclosed loops,
+       * whereas 'จ' has a closed arched roof across the top (topOpenDepth <= 0.25) and a head loop.
+       */
+      function disambiguateThaiConsonantGlyph(ocrChar, mask, w, box) {
+        if (ocrChar !== 'จ' && ocrChar !== 'ธ') return ocrChar;
+        const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
+        const topOpenDepth = measureTopCenterOpenDepth(mask, w, box.x1, box.x2, box.y1, box.y2);
+
+        if (ocrChar === 'จ' && topOpenDepth >= 0.46 && holes === 0) {
+          return 'ธ';
+        }
+        if (ocrChar === 'ธ' && topOpenDepth <= 0.24) {
+          return 'จ';
+        }
+        return ocrChar;
+      }
+
+      function measureTopCenterOpenDepth(mask, w, bx1, bx2, by1, by2) {
+        const bw = bx2 - bx1 + 1;
+        const bh = by2 - by1 + 1;
+        if (bw < 6 || bh < 8) return 0;
+
+        const startX = bx1 + Math.floor(bw * 0.34);
+        const endX = bx1 + Math.ceil(bw * 0.68);
+        let maxDepthRatio = 0;
+
+        for (let x = startX; x <= endX; x++) {
+          let openPixels = 0;
+          for (let y = by1; y <= by2; y++) {
+            if (!mask[y * w + x]) {
+              openPixels++;
+            } else {
+              break;
+            }
           }
-          if (cnt >= 2) colHasInk[x] = 1;
+          const ratio = openPixels / bh;
+          if (ratio > maxDepthRatio) maxDepthRatio = ratio;
         }
-
-        const blobs = [];
-        let inBlob = false, sx = 0;
-        for (let x = 0; x < w; x++) {
-          if (colHasInk[x] && !inBlob) { inBlob = true; sx = x; }
-          else if (!colHasInk[x] && inBlob) { inBlob = false; blobs.push({ x1: sx, x2: x - 1 }); }
-        }
-        if (inBlob) blobs.push({ x1: sx, x2: w - 1 });
-
-        if (blobs.length !== digitStr.length) return digitStr;
-
-        const chars = Array.from(digitStr);
-        for (let i = 0; i < chars.length; i++) {
-          if (chars[i] !== '8') continue;
-          const holes = countEnclosedWhiteHoles(mask, w, blobs[i].x1, blobs[i].x2, y1, y2);
-          if (holes === 0) {
-            chars[i] = '2';
-          }
-        }
-        return chars.join('');
+        return maxDepthRatio;
       }
 
       function countEnclosedWhiteHoles(mask, w, bx1, bx2, by1, by2) {
@@ -2163,7 +2302,6 @@
           }
         }
 
-        // Flood-fill exterior white background (value 0 -> 2)
         const stack = [0];
         grid[0] = 2;
         while (stack.length > 0) {
@@ -2182,7 +2320,6 @@
           }
         }
 
-        // Count enclosed white regions (value 0) with area >= 10 pixels
         let holeCount = 0;
         for (let i = 0; i < pw * ph; i++) {
           if (grid[i] !== 0) continue;
@@ -2205,7 +2342,7 @@
               }
             }
           }
-          if (area >= 10) holeCount++;
+          if (area >= 8) holeCount++;
         }
         return holeCount;
       }
@@ -2225,6 +2362,24 @@
         ctx.fillStyle = '#fcfcfc';
         ctx.fillRect(0, 0, c.width, c.height);
         ctx.drawImage(srcCanvas, x1, y1, srcW, srcH, pad, pad, drawW, drawH);
+        return c;
+      }
+
+      function renderSingleGlyphCanvas(binCanvas, box, targetCharH = 56) {
+        const srcW = Math.max(4, box.x2 - box.x1 + 1);
+        const srcH = Math.max(8, box.y2 - box.y1 + 1);
+        const pad = 24;
+        const scale = Math.min(1.6, Math.max(0.5, targetCharH / srcH));
+        const drawW = Math.max(6, Math.round(srcW * scale));
+        const drawH = Math.max(12, Math.round(srcH * scale));
+
+        const c = document.createElement('canvas');
+        c.width = drawW + pad * 2;
+        c.height = drawH + pad * 2;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fcfcfc';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(binCanvas, box.x1, box.y1, srcW, srcH, pad, pad, drawW, drawH);
         return c;
       }
 
@@ -2489,11 +2644,38 @@
       }
 
       /* ========================================================================
-         10. MULTI-PASS ENSEMBLE OCR (GAP-SPLIT 2-ROW + TOPOLOGY-VERIFIED 3-ROW)
+         10. CHARACTER-BY-CHARACTER & MULTI-PASS ENSEMBLE OCR
          ======================================================================== */
+      async function recognizeSingleCharBox(binCanvas, binaryMask, box, role) {
+        const charCanvas = renderSingleGlyphCanvas(binCanvas, box, 56);
+        let whitelist = PLATE_WHITELIST;
+        if (role === 'digit') whitelist = DIGITS_ONLY_WHITELIST;
+        else if (role === 'thai') whitelist = THAI_CONSONANTS;
+        else if (role === 'prefix') whitelist = CONSONANT_PREFIX_WHITELIST;
+
+        await state.tesseractWorker.setParameters({
+          tessedit_pageseg_mode: '10',
+          tessedit_char_whitelist: whitelist
+        });
+        const res = await state.tesseractWorker.recognize(charCanvas);
+        let ch = (res?.data?.text || '').replace(/\s+/g, '').trim();
+        ch = ch ? Array.from(ch)[0] : '';
+
+        if (role === 'digit') {
+          ch = coerceToDigit(ch);
+          ch = verifySingleDigitWithTopology(ch, binaryMask, binCanvas.width, box);
+        } else if (role === 'thai' || role === 'prefix') {
+          ch = disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, box);
+        }
+
+        return { char: ch, conf: Number(res?.data?.confidence || 82) };
+      }
+
       async function runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate) {
         const candidates = [];
         let sharedProvince = '';
+        const detectedUnitBoxes = [];
+        const detectedProvinceBoxes = [];
 
         const rows = segmentPlateTextRows(binaryMask, binCanvas.width, binCanvas.height);
         if (rows.length >= 2 && rows.length <= 3) {
@@ -2506,7 +2688,29 @@
             const band = rows[idx];
 
             if (isThreeRowMoto && idx === 0) {
-              // Row 1 of 3-row plate: Prefix letters (e.g., สยท or 1กธ)
+              // Row 1 of 3-row plate: Prefix boxes (e.g., [1, ก, ธ] or [ส, ย, ท])
+              const prefixBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
+              for (const b of prefixBoxes) detectedUnitBoxes.push({ ...b, kind: 'char' });
+
+              if (prefixBoxes.length >= 2 && prefixBoxes.length <= 3) {
+                let prefixStr = '';
+                for (let bi = 0; bi < prefixBoxes.length; bi++) {
+                  const box = prefixBoxes[bi];
+                  const aspect = box.w / Math.max(1, box.h);
+                  const role = (prefixBoxes.length === 3 && bi === 0 && aspect < 0.48) ? 'prefix' : 'thai';
+                  const rChar = await recognizeSingleCharBox(binCanvas, binaryMask, box, role);
+                  if (rChar.char) {
+                    prefixStr += rChar.char;
+                    confSum += rChar.conf;
+                    confCount++;
+                  }
+                }
+                if (prefixStr) {
+                  rowPlateParts.push(prefixStr);
+                  continue;
+                }
+              }
+
               const rowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 56);
               await state.tesseractWorker.setParameters({
                 tessedit_pageseg_mode: '7',
@@ -2520,7 +2724,26 @@
                 confCount++;
               }
             } else if (isThreeRowMoto && idx === 2) {
-              // Row 3 of 3-row plate: Pure digits (e.g., 222 or 9586) + topological loop verification
+              // Row 3 of 3-row plate: Read EACH digit box individually with PSM 10 (fixes 222 -> 2)
+              const digitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
+              for (const b of digitBoxes) detectedUnitBoxes.push({ ...b, kind: 'digit' });
+
+              if (digitBoxes.length >= 1 && digitBoxes.length <= 4) {
+                let digitsStr = '';
+                for (const box of digitBoxes) {
+                  const rDig = await recognizeSingleCharBox(binCanvas, binaryMask, box, 'digit');
+                  if (rDig.char && /^[0-9]$/.test(rDig.char)) {
+                    digitsStr += rDig.char;
+                    confSum += rDig.conf;
+                    confCount++;
+                  }
+                }
+                if (digitsStr.length === digitBoxes.length) {
+                  rowPlateParts.push(digitsStr);
+                  continue;
+                }
+              }
+
               const rowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 50);
               await state.tesseractWorker.setParameters({
                 tessedit_pageseg_mode: '7',
@@ -2528,9 +2751,8 @@
               });
               const r3 = await state.tesseractWorker.recognize(rowCanvas);
               const rawDigits = (r3?.data?.text || '').replace(/[^0-9]/g, '').trim();
-              const verifiedDigits = verifyDigitsWithHoleTopology(rawDigits, binaryMask, binCanvas.width, band.y1, band.y2);
-              if (verifiedDigits) {
-                rowPlateParts.push(verifiedDigits);
+              if (rawDigits) {
+                rowPlateParts.push(rawDigits);
                 confSum += Number(r3?.data?.confidence || 85);
                 confCount++;
               }
@@ -2546,32 +2768,56 @@
               const prov = matchThaiProvince(rawLine);
               if (prov) {
                 if (!sharedProvince) sharedProvince = prov;
+                const pBounds = getRowHorizontalBounds(binaryMask, binCanvas.width, band.y1, band.y2);
+                if (pBounds) detectedProvinceBoxes.push({ ...pBounds, label: prov });
                 continue;
+              }
+
+              // Extract all individual character/digit boxes on 2-row registration line
+              const rowUnitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
+              for (const b of rowUnitBoxes) {
+                detectedUnitBoxes.push({ ...b, kind: b.isHyphen ? 'hyphen' : 'unit' });
               }
 
               // 2-row registration line: split at the wide space gap (e.g., 'ฆษ' | '8822' or '5กข' | '2662')
               const gapSplit = !isThreeRowMoto ? splitRowAtMainSpaceGap(binaryMask, binCanvas.width, band.y1, band.y2) : null;
               if (gapSplit) {
                 const leftCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, gapSplit.splitX, 56);
-                const rightCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, gapSplit.splitX, binCanvas.width - 1, 52);
-
                 await state.tesseractWorker.setParameters({
                   tessedit_pageseg_mode: '7',
                   tessedit_char_whitelist: CONSONANT_PREFIX_WHITELIST
                 });
                 const leftRes = await state.tesseractWorker.recognize(leftCanvas);
-
-                await state.tesseractWorker.setParameters({
-                  tessedit_pageseg_mode: '7',
-                  tessedit_char_whitelist: DIGITS_ONLY_WHITELIST
-                });
-                const rightRes = await state.tesseractWorker.recognize(rightCanvas);
-
                 const leftTxt = (leftRes?.data?.text || '').trim();
-                const rightTxt = (rightRes?.data?.text || '').replace(/[^0-9]/g, '').trim();
+
+                const rightDigitBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) > gapSplit.splitX);
+                let rightTxt = '';
+                let rightConfSum = 0;
+
+                if (rightDigitBoxes.length >= 1 && rightDigitBoxes.length <= 4) {
+                  for (const dBox of rightDigitBoxes) {
+                    const rDig = await recognizeSingleCharBox(binCanvas, binaryMask, dBox, 'digit');
+                    if (rDig.char && /^[0-9]$/.test(rDig.char)) {
+                      rightTxt += rDig.char;
+                      rightConfSum += rDig.conf;
+                    }
+                  }
+                }
+
+                if (rightTxt.length !== rightDigitBoxes.length || !rightTxt) {
+                  const rightCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, gapSplit.splitX, binCanvas.width - 1, 52);
+                  await state.tesseractWorker.setParameters({
+                    tessedit_pageseg_mode: '7',
+                    tessedit_char_whitelist: DIGITS_ONLY_WHITELIST
+                  });
+                  const rightRes = await state.tesseractWorker.recognize(rightCanvas);
+                  rightTxt = (rightRes?.data?.text || '').replace(/[^0-9]/g, '').trim();
+                  rightConfSum = Number(rightRes?.data?.confidence || 85) * Math.max(1, rightTxt.length);
+                }
+
                 if (leftTxt && rightTxt) {
                   rowPlateParts.push(leftTxt + rightTxt);
-                  confSum += (Number(leftRes?.data?.confidence || 80) + Number(rightRes?.data?.confidence || 85)) / 2;
+                  confSum += (Number(leftRes?.data?.confidence || 80) + (rightConfSum / Math.max(1, rightTxt.length))) / 2;
                   confCount++;
                   continue;
                 }
@@ -2598,7 +2844,9 @@
             candidates.push({
               parsed: p1,
               ocrConf: confCount > 0 ? confSum / confCount : 85,
-              bonus: p1.valid ? 16 : 0
+              bonus: p1.valid ? 18 : 0,
+              unitBoxes: detectedUnitBoxes,
+              provinceBoxes: detectedProvinceBoxes
             });
           }
         }
@@ -2614,7 +2862,9 @@
         candidates.push({
           parsed: p2,
           ocrConf: Number(binFullRes?.data?.confidence || 80),
-          bonus: p2.valid ? 6 : 0
+          bonus: p2.valid ? 6 : 0,
+          unitBoxes: detectedUnitBoxes,
+          provinceBoxes: detectedProvinceBoxes
         });
 
         // PASS 3: Natural-Aspect Warm-Suppressed Grayscale Canvas (PSM 6)
@@ -2624,7 +2874,9 @@
         candidates.push({
           parsed: p3,
           ocrConf: Number(grayFullRes?.data?.confidence || 75),
-          bonus: p3.valid ? 4 : 0
+          bonus: p3.valid ? 4 : 0,
+          unitBoxes: detectedUnitBoxes,
+          provinceBoxes: detectedProvinceBoxes
         });
 
         for (const c of candidates) {
@@ -2659,8 +2911,8 @@
 
         try {
           const { boxes, detector } = await detectPlateRegions(sourceEl, srcW, srcH);
-          state.lastRenderGeometry = { srcW, srcH, boxes };
-          drawBoundingBoxes(srcW, srcH, boxes);
+          state.lastRenderGeometry = { srcW, srcH, boxes, charBoxes: [], provinceBoxes: [] };
+          drawBoundingBoxes(srcW, srcH, boxes, [], []);
 
           if (!boxes || boxes.length === 0) {
             el.stageOverlayBadge.textContent = 'ไม่พบกรอบป้ายทะเบียน';
@@ -2681,7 +2933,8 @@
           el.cropRawCanvas.height = bestBox.h;
           el.cropRawCanvas.getContext('2d').drawImage(rawCrop, 0, 0);
 
-          const { grayCanvas, binCanvas, binaryMask, width: pW, height: pH, isRedPlate } = preprocessPlateCrop(rawCrop);
+          const prep = preprocessPlateCrop(rawCrop);
+          const { grayCanvas, binCanvas, binaryMask, width: pW, height: pH, isRedPlate } = prep;
           el.cropBinaryCanvas.width = pW;
           el.cropBinaryCanvas.height = pH;
           el.cropBinaryCanvas.getContext('2d').drawImage(binCanvas, 0, 0);
@@ -2691,7 +2944,27 @@
             return;
           }
 
-          const { parsed, ocrConf } = await runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate);
+          const bestResult = await runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate);
+          const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = bestResult;
+
+          const mappedCharBoxes = unitBoxes.map((ub) => ({
+            ...mapPrepBoxToSource(ub, bestBox, prep),
+            kind: ub.kind
+          }));
+          const mappedProvBoxes = provinceBoxes.map((pb) => ({
+            ...mapPrepBoxToSource(pb, bestBox, prep),
+            label: pb.label
+          }));
+
+          state.lastRenderGeometry = {
+            srcW,
+            srcH,
+            boxes,
+            charBoxes: mappedCharBoxes,
+            provinceBoxes: mappedProvBoxes
+          };
+          drawBoundingBoxes(srcW, srcH, boxes, mappedCharBoxes, mappedProvBoxes);
+
           const combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.30 + ocrConf * 0.70) * 10) / 10);
           const elapsed = Math.round(performance.now() - t0);
 
@@ -2735,7 +3008,7 @@
         }
       }
 
-      function drawBoundingBoxes(srcW, srcH, boxes) {
+      function drawBoundingBoxes(srcW, srcH, boxes, charBoxes = [], provinceBoxes = []) {
         const stageRect = el.stageBox.getBoundingClientRect();
         const cw = Math.max(1, Math.round(stageRect.width));
         const ch = Math.max(1, Math.round(stageRect.height));
@@ -2752,6 +3025,45 @@
         const offsetX = (cw - drawW) / 2;
         const offsetY = (ch - drawH) / 2;
 
+        // 1. Draw Province Bounding Box (Amber)
+        provinceBoxes.forEach((pb) => {
+          const x = offsetX + pb.x * scale;
+          const y = offsetY + pb.y * scale;
+          const w = pb.w * scale;
+          const h = pb.h * scale;
+
+          ctx.save();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, y, w, h);
+
+          if (w >= 44) {
+            ctx.fillStyle = 'rgba(15, 20, 23, 0.85)';
+            const tag = 'จังหวัด';
+            ctx.font = 'bold 10px sans-serif';
+            const tw = ctx.measureText(tag).width + 8;
+            ctx.fillRect(x + w - tw, Math.max(0, y - 15), tw, 14);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillText(tag, x + w - tw + 4, Math.max(10, y - 5));
+          }
+          ctx.restore();
+        });
+
+        // 2. Draw Individual Character & Digit Boxes (Sky Blue)
+        charBoxes.forEach((cb) => {
+          const x = offsetX + cb.x * scale;
+          const y = offsetY + cb.y * scale;
+          const w = cb.w * scale;
+          const h = cb.h * scale;
+
+          ctx.save();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(x, y, w, h);
+          ctx.restore();
+        });
+
+        // 3. Draw Outer License Plate Bounding Box (Teal)
         boxes.forEach((b, idx) => {
           const x = offsetX + b.x * scale;
           const y = offsetY + b.y * scale;
@@ -2759,7 +3071,7 @@
           const h = b.h * scale;
 
           ctx.strokeStyle = idx === 0 ? '#2dd4bf' : '#fbbf24';
-          ctx.lineWidth = 3;
+          ctx.lineWidth = 2.5;
           ctx.strokeRect(x, y, w, h);
 
           ctx.fillStyle = 'rgba(15, 20, 23, 0.85)';
