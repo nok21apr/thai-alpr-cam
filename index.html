@@ -531,7 +531,11 @@
       box-shadow: 0 2px 8px rgba(0,0,0,0.35);
     }
 
-    .plate-badge-box.truck { border-color: #0369a1; }
+    .plate-badge-box.truck {
+      background: #fef08a;
+      color: #0f172a;
+      border-color: #854d0e;
+    }
     .plate-badge-box.pickup { color: #065f46; }
     .plate-badge-box.red-plate {
       background: #dc2626;
@@ -964,7 +968,7 @@
                 type="text"
                 id="manualPlateInput"
                 class="text-input"
-                placeholder="เช่น สยท 222, 1กธ 9586, ฆษ 8822"
+                placeholder="เช่น สยท 222, 32-0394, ฆษ 8822"
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
@@ -1114,9 +1118,9 @@
       ];
 
       const STORAGE_KEYS = {
-        SETTINGS: 'thai_alpr_settings_v11',
-        LOGS: 'thai_alpr_logs_v11',
-        QUEUE: 'thai_alpr_sync_queue_v11'
+        SETTINGS: 'thai_alpr_settings_v12',
+        LOGS: 'thai_alpr_logs_v12',
+        QUEUE: 'thai_alpr_sync_queue_v12'
       };
 
       const THAI_PROVINCES = [
@@ -1530,17 +1534,17 @@
       }
 
       /* ========================================================================
-         6. YOLOv8 ONNX INFERENCE + STRICT WHOLE-PLATE CONTOUR FALLBACK
+         6. YOLOv8 ONNX INFERENCE + GRAPHIC-SAFE WHOLE-PLATE CONTOUR FALLBACK
          ======================================================================== */
       async function detectPlateRegions(sourceEl, srcW, srcH, mode) {
         if (state.ortSession) {
           try {
-            const yoloBoxes = await runYoloOnnx(sourceEl, srcW, srcH);
+            const yoloConf = mode === 'camera' ? 0.30 : 0.16;
+            const yoloBoxes = await runYoloOnnx(sourceEl, srcW, srcH, yoloConf);
             if (yoloBoxes.length > 0) {
               return { boxes: yoloBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             }
-            // In live camera mode, when YOLO ONNX is loaded and sees NO vehicle/plate,
-            // NEVER fall back to guessing full-room contours!
+            // In live camera mode, when YOLO ONNX sees NO vehicle/plate, stop immediately
             if (mode === 'camera') {
               return { boxes: [], detector: state.ortModelSource, isYoloConfirmed: false };
             }
@@ -1549,8 +1553,7 @@
           }
         }
 
-        // Photo close-up fallback (or offline fallback when ONNX failed to load)
-        const contourBoxes = detectWholePlateContourFallback(sourceEl, srcW, srcH);
+        const contourBoxes = detectWholePlateContourFallback(sourceEl, srcW, srcH, mode);
         return { boxes: contourBoxes, detector: 'Whole-Plate Contour', isYoloConfirmed: false };
       }
 
@@ -1558,7 +1561,7 @@
         return 1 / (1 + Math.exp(-v));
       }
 
-      async function runYoloOnnx(sourceEl, srcW, srcH) {
+      async function runYoloOnnx(sourceEl, srcW, srcH, confThreshold = 0.28) {
         const INPUT_SIZE = state.ortInputSize || 640;
         const prepCanvas = document.createElement('canvas');
         prepCanvas.width = INPUT_SIZE;
@@ -1594,7 +1597,6 @@
         const data = outTensor.data;
 
         const candidates = [];
-        const CONF_THRESHOLD = 0.28;
 
         const parseScore = (rawVal) => {
           if (rawVal < 0 || rawVal > 1) return sigmoid(rawVal);
@@ -1636,7 +1638,7 @@
               const score = parseScore(data[c * anchors + a]);
               if (score > maxConf) maxConf = score;
             }
-            if (maxConf < CONF_THRESHOLD) continue;
+            if (maxConf < confThreshold) continue;
             pushCandidate(
               data[0 * anchors + a],
               data[1 * anchors + a],
@@ -1653,7 +1655,7 @@
             const off = r * cols;
             if (cols === 6) {
               const conf = parseScore(data[off + 4]);
-              if (conf < CONF_THRESHOLD) continue;
+              if (conf < confThreshold) continue;
               pushCandidate(data[off], data[off + 1], data[off + 2], data[off + 3], conf, true);
             } else if (cols >= 5) {
               let maxConf = 0;
@@ -1661,7 +1663,7 @@
                 const sc = parseScore(data[off + c]);
                 if (sc > maxConf) maxConf = sc;
               }
-              if (maxConf < CONF_THRESHOLD) continue;
+              if (maxConf < confThreshold) continue;
               pushCandidate(data[off], data[off + 1], data[off + 2], data[off + 3], maxConf, false);
             }
           }
@@ -1735,7 +1737,7 @@
         return union > 0 ? inter / union : 0;
       }
 
-      function detectWholePlateContourFallback(sourceEl, srcW, srcH) {
+      function detectWholePlateContourFallback(sourceEl, srcW, srcH, mode) {
         const workW = 240;
         const scale = workW / srcW;
         const workH = Math.max(80, Math.round(srcH * scale));
@@ -1750,12 +1752,14 @@
         let sumLum = 0;
         for (let i = 0; i < workW * workH; i++) {
           const p = i * 4;
-          const v = Math.round(0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]);
+          const r = data[p], g = data[p + 1];
+          // Warm-boosted channel preserves white, yellow, and pink/gold auction graphic plates
+          const v = Math.round(0.55 * Math.max(r, g) + 0.35 * r + 0.10 * g);
           lum[i] = v;
           sumLum += v;
         }
         const meanLum = sumLum / (workW * workH);
-        const brightThresh = Math.min(185, Math.max(120, meanLum + 20));
+        const brightThresh = Math.min(182, Math.max(118, meanLum + 16));
 
         const visited = new Uint8Array(workW * workH);
         let bestPlate = null;
@@ -1798,15 +1802,14 @@
             const ratio = bw / Math.max(1, bh);
             const rectangularity = brightPixels / Math.max(1, bw * bh);
 
-            // Require genuine rectangular plate proportions & solid plate fill
             if (
               bw >= workW * 0.28 &&
-              bw <= workW * 0.94 &&
+              bw <= workW * 0.96 &&
               bh >= workH * 0.16 &&
-              bh <= workH * 0.92 &&
-              ratio >= 1.05 &&
-              ratio <= 3.6 &&
-              rectangularity >= 0.45
+              bh <= workH * 0.94 &&
+              ratio >= 1.02 &&
+              ratio <= 3.8 &&
+              rectangularity >= 0.40
             ) {
               const centerDist = Math.hypot((minX + bw / 2) - workW / 2, (minY + bh / 2) - workH / 2) / workW;
               const score = (bw * bh) * rectangularity * (1.2 - centerDist);
@@ -1824,8 +1827,20 @@
           }
         }
 
-        // Return empty array if no genuine rectangular plate contour exists
-        return bestPlate ? [bestPlate] : [];
+        if (bestPlate) return [bestPlate];
+
+        // In manual photo upload mode only, fall back to central plate crop for complex graphic plates
+        if (mode === 'photo') {
+          return [{
+            x: Math.round(srcW * 0.05),
+            y: Math.round(srcH * 0.08),
+            w: Math.round(srcW * 0.90),
+            h: Math.round(srcH * 0.84),
+            conf: 0.65
+          }];
+        }
+
+        return [];
       }
 
       /* ========================================================================
@@ -2242,6 +2257,7 @@
         const rectTotal = targetW * targetH;
         const rawGray = new Uint8Array(rectTotal);
         let redDominantCount = 0;
+        let yellowDominantCount = 0;
 
         for (let i = 0; i < rectTotal; i++) {
           const p = i * 4;
@@ -2249,8 +2265,10 @@
           const maxRG = Math.max(r, g);
           rawGray[i] = Math.round(0.55 * maxRG + 0.35 * r + 0.10 * g);
           if (r > 135 && r > g * 1.45 && r > b * 1.45) redDominantCount++;
+          if (r > 165 && g > 135 && b < 95 && (r - b) > 85) yellowDominantCount++;
         }
         const isRedPlate = (redDominantCount / rectTotal) > 0.28;
+        const isYellowPlate = (yellowDominantCount / rectTotal) > 0.28;
 
         const flatRectGray = normalizeIlluminationFlatField(rawGray, targetW, targetH);
 
@@ -2317,6 +2335,7 @@
           targetH,
           quietPad,
           isRedPlate,
+          isYellowPlate,
           quadInfo,
           H
         };
@@ -2478,16 +2497,14 @@
 
         return merged.filter((b, idx) => {
           if (b.height < minAllowedH) return false;
-          if (idx === 0 && b.y1 < h * 0.25 && b.height < maxBandH * 0.52 && merged.length >= 3) {
+          // Strip top "THAILAND 01" header strip on yellow commercial plates
+          if (idx === 0 && b.y1 < h * 0.28 && b.height < maxBandH * 0.52 && merged.length >= 3) {
             return false;
           }
           return true;
         });
       }
 
-      /**
-       * Rejects non-plate clutter (room walls, faces, furniture) before OCR output is trusted
-       */
       function validatePlateStructure(mask, w, h, quietPad, rows, isYoloConfirmed) {
         const innerW = Math.max(1, w - quietPad * 2);
         const innerH = Math.max(1, h - quietPad * 2);
@@ -2499,7 +2516,7 @@
           }
         }
         const inkRatio = inkCount / (innerW * innerH);
-        if (inkRatio < 0.03 || inkRatio > 0.56) return false;
+        if (inkRatio < 0.03 || inkRatio > 0.58) return false;
 
         if (!rows || rows.length === 0 || rows.length > 4) return false;
 
@@ -2783,7 +2800,6 @@
 
       /**
        * Complete topological & stroke-balance verification for all digits 0-9
-       * Fixes 2 -> 0/8/9/6 confusion on Thai DLT license plate fonts
        */
       function verifySingleDigitWithTopology(digitChar, mask, w, box) {
         const bw = box.x2 - box.x1 + 1;
@@ -2849,20 +2865,11 @@
         const isOpenLowerLeft = loRight >= Math.max(3, loLeft * 1.25);
         const isOpenUpperRight = upLeft >= Math.max(3, upRight * 1.25);
 
-        // 1. Open-loop digits (holes === 0) CANNOT be 0, 6, 8, 9
         if (holes === 0) {
-          if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerRight) {
-            return '2';
-          }
-          if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerLeft) {
-            return '3';
-          }
-          if (hasTopBar && hasBotBar && isOpenUpperRight && isOpenLowerLeft) {
-            return '5';
-          }
-          if (hasTopBar && botRatio < 0.30 && isOpenUpperLeft) {
-            return '7';
-          }
+          if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerRight) return '2';
+          if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerLeft) return '3';
+          if (hasTopBar && hasBotBar && isOpenUpperRight && isOpenLowerLeft) return '5';
+          if (hasTopBar && botRatio < 0.30 && isOpenUpperLeft) return '7';
           if (['0', '6', '8', '9'].includes(digitChar)) {
             if (hasBotBar && loLeft >= loRight) return '2';
             if (hasBotBar && loRight > loLeft) return '5';
@@ -2870,7 +2877,6 @@
           }
         }
 
-        // 2. Closed-loop digits (holes >= 1) CANNOT be 1, 2, 3, 5, 7
         if (holes >= 2) return '8';
         if (holes === 1 && ['2', '3', '5', '7'].includes(digitChar)) {
           if (holeInfo.centerRelY < 0.46) return '9';
@@ -2882,8 +2888,8 @@
       }
 
       /**
-       * Comprehensive geometric analyzer for Thai consonants ก–ฮ on DLT plates.
-       * Uses wide dead-zones so tilted/noisy glyphs are never falsely altered.
+       * Geometric analyzer for Thai consonants ก–ฮ on DLT plates.
+       * Distinguishes true rising right tails (ช, ส, ศ, ฮ) from flat-roof letters (ข, ล, ค, อ).
        */
       function analyzeGlyphGeometry(mask, w, box) {
         const bw = box.x2 - box.x1 + 1;
@@ -2921,7 +2927,11 @@
         const leftShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.14), box.x1 + Math.ceil(bw * 0.34));
         const centerRoofY = findMinInkY(box.x1 + Math.floor(bw * 0.42), box.x1 + Math.ceil(bw * 0.58));
         const rightShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.66), box.x1 + Math.ceil(bw * 0.86));
+        const extremeRightTopY = findMinInkY(box.x1 + Math.floor(bw * 0.84), box.x2);
+
         const topCenterDip = (centerRoofY - Math.max(leftShoulderY, rightShoulderY)) / bh;
+        // Positive when right tail rises ABOVE left shoulder roof (ช vs ข, ส vs ล, ศ vs ค, ฮ vs อ)
+        const rightTailAscender = (leftShoulderY - extremeRightTopY) / bh;
 
         const topBandY1 = box.y1 + Math.max(2, Math.floor(bh * 0.22));
         const split65X = box.x1 + Math.floor(bw * 0.65);
@@ -2940,17 +2950,6 @@
         const topLeftRatio = tlArea > 0 ? tlInk / tlArea : 0;
         const topRightRatio = trArea > 0 ? trInk / trArea : 0;
         const hasTopAscender = aspect < 0.72 && topLeftRatio <= 0.06 && topRightRatio >= 0.28;
-
-        const etrX0 = box.x1 + Math.floor(bw * 0.82);
-        const etrY1 = box.y1 + Math.max(2, Math.floor(bh * 0.18));
-        let etrInk = 0, etrArea = 0;
-        for (let y = box.y1; y <= etrY1; y++) {
-          for (let x = etrX0; x <= box.x2; x++) {
-            etrArea++;
-            if (mask[y * w + x]) etrInk++;
-          }
-        }
-        const extremeTopRightInk = etrArea > 0 ? etrInk / etrArea : 0;
 
         const midPeakTopY = findMinInkY(box.x1 + Math.floor(bw * 0.38), box.x1 + Math.ceil(bw * 0.62));
         const centerPeakRatio = (box.y2 - midPeakTopY + 1) / bh;
@@ -3004,8 +3003,8 @@
           holes,
           topOpenDepth,
           topCenterDip,
+          rightTailAscender,
           hasTopAscender,
-          extremeTopRightInk,
           centerPeakRatio,
           upperHeadFill,
           midCrossInk,
@@ -3045,15 +3044,15 @@
           return g.topCenterDip >= 0.13 ? 'ต' : 'ด';
         }
 
-        // Group 5: Tail flick pairs (ล ↔ ส, ค ↔ ศ, อ ↔ ฮ, ข ↔ ช)
-        if (ocrChar === 'ล' && g.extremeTopRightInk >= 0.26) return 'ส';
-        if (ocrChar === 'ส' && g.extremeTopRightInk <= 0.08) return 'ล';
-        if (ocrChar === 'ค' && g.extremeTopRightInk >= 0.26 && g.holes === 0) return 'ศ';
-        if (ocrChar === 'ศ' && g.extremeTopRightInk <= 0.08) return 'ค';
-        if (ocrChar === 'อ' && g.extremeTopRightInk >= 0.26 && g.holes >= 1) return 'ฮ';
-        if (ocrChar === 'ฮ' && g.extremeTopRightInk <= 0.08 && g.holes >= 1) return 'อ';
-        if (ocrChar === 'ข' && g.extremeTopRightInk >= 0.26) return 'ช';
-        if (ocrChar === 'ช' && g.extremeTopRightInk <= 0.08) return 'ข';
+        // Group 5: Rising tail flick pairs (ล ↔ ส, ค ↔ ศ, อ ↔ ฮ, ข ↔ ช)
+        if (ocrChar === 'ล' && g.rightTailAscender >= 0.14) return 'ส';
+        if (ocrChar === 'ส' && g.rightTailAscender <= 0.03) return 'ล';
+        if (ocrChar === 'ค' && g.rightTailAscender >= 0.14 && g.holes === 0) return 'ศ';
+        if (ocrChar === 'ศ' && g.rightTailAscender <= 0.03) return 'ค';
+        if (ocrChar === 'อ' && g.rightTailAscender >= 0.14 && g.holes >= 1) return 'ฮ';
+        if (ocrChar === 'ฮ' && g.rightTailAscender <= 0.03 && g.holes >= 1) return 'อ';
+        if (ocrChar === 'ข' && g.rightTailAscender >= 0.14) return 'ช';
+        if (ocrChar === 'ช' && g.rightTailAscender <= 0.03) return 'ข';
 
         // Group 6: ม ↔ น
         if (ocrChar === 'ม' && g.lowerRightInk >= 0.34 && g.lowerLeftInk <= 0.16) return 'น';
@@ -3261,6 +3260,7 @@
 
         if (!cleaned) return null;
 
+        // Commercial Truck / Transport Plate (XX-XXXX) — keeps leading 0 after hyphen (e.g. 32-0394)
         const truckHyphen = cleaned.match(/^([1-9][0-9])-([0-9]{4})$/);
         if (truckHyphen) {
           return {
@@ -3539,14 +3539,44 @@
         const detectedProvinceBoxes = [];
 
         const rows = segmentPlateTextRows(binaryMask, binCanvas.width, binCanvas.height);
-        if (rows.length >= 2 && rows.length <= 3) {
-          const isThreeRowMoto = rows.length === 3;
+
+        // Pre-scan rows to detect which row holds the Province (Row 1 = 3-row Moto; Bottom = Car/Truck)
+        const rowTexts = [];
+        const rowProvinces = [];
+        for (let idx = 0; idx < rows.length; idx++) {
+          const band = rows[idx];
+          const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 54);
+          await state.tesseractWorker.setParameters({
+            tessedit_pageseg_mode: '7',
+            tessedit_char_whitelist: ''
+          });
+          const res = await state.tesseractWorker.recognize(fullRowCanvas);
+          const rawLine = (res?.data?.text || '').trim();
+          const prov = matchThaiProvince(rawLine);
+          rowTexts.push(rawLine);
+          rowProvinces.push(prov);
+          if (prov && !sharedProvince) sharedProvince = prov;
+        }
+
+        // True 3-row motorcycle plate ALWAYS has Province in the MIDDLE row (rows[1])
+        const isThreeRowMoto = rows.length === 3 && Boolean(rowProvinces[1]);
+
+        if (rows.length >= 1 && rows.length <= 3) {
           const rowPlateParts = [];
           let confSum = 0;
           let confCount = 0;
 
           for (let idx = 0; idx < rows.length; idx++) {
             const band = rows[idx];
+
+            // Skip top "THAILAND 01" header if it survived row segmentation
+            if (/THAILAND/i.test(rowTexts[idx])) continue;
+
+            if (rowProvinces[idx]) {
+              const pBounds = getRowHorizontalBounds(binaryMask, binCanvas.width, band.y1, band.y2);
+              if (pBounds) detectedProvinceBoxes.push({ ...pBounds, label: rowProvinces[idx] });
+              continue;
+            }
 
             if (isThreeRowMoto && idx === 0) {
               const prefixBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
@@ -3570,20 +3600,9 @@
                   continue;
                 }
               }
+            }
 
-              const rowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 56);
-              await state.tesseractWorker.setParameters({
-                tessedit_pageseg_mode: '7',
-                tessedit_char_whitelist: CONSONANT_PREFIX_WHITELIST
-              });
-              const r1 = await state.tesseractWorker.recognize(rowCanvas);
-              const t1 = (r1?.data?.text || '').trim();
-              if (t1) {
-                rowPlateParts.push(t1);
-                confSum += Number(r1?.data?.confidence || 80);
-                confCount++;
-              }
-            } else if (isThreeRowMoto && idx === 2) {
+            if (isThreeRowMoto && idx === 2) {
               const digitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
               for (const b of digitBoxes) detectedUnitBoxes.push({ ...b, kind: 'digit' });
 
@@ -3600,81 +3619,91 @@
                 rowPlateParts.push(segRes.digits);
                 confSum += segRes.conf;
                 confCount++;
-              }
-            } else {
-              const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 54);
-              await state.tesseractWorker.setParameters({
-                tessedit_pageseg_mode: '7',
-                tessedit_char_whitelist: ''
-              });
-              const res = await state.tesseractWorker.recognize(fullRowCanvas);
-              const rawLine = (res?.data?.text || '').trim();
-              const prov = matchThaiProvince(rawLine);
-              if (prov) {
-                if (!sharedProvince) sharedProvince = prov;
-                const pBounds = getRowHorizontalBounds(binaryMask, binCanvas.width, band.y1, band.y2);
-                if (pBounds) detectedProvinceBoxes.push({ ...pBounds, label: prov });
                 continue;
               }
+            }
 
-              const rowUnitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
-              for (const b of rowUnitBoxes) {
-                detectedUnitBoxes.push({ ...b, kind: b.isHyphen ? 'hyphen' : 'unit' });
+            // Standard Car / Pickup / Auction / Commercial Truck Row
+            const rowUnitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
+            for (const b of rowUnitBoxes) {
+              detectedUnitBoxes.push({ ...b, kind: b.isHyphen ? 'hyphen' : 'unit' });
+            }
+
+            // Check for Commercial Truck Hyphen Pattern: XX-XXXX (2 digits + hyphen + 4 digits)
+            const hyphenIdx = rowUnitBoxes.findIndex((b) => b.isHyphen);
+            const nonHyphenBoxes = rowUnitBoxes.filter((b) => !b.isHyphen);
+            if (hyphenIdx === 2 && nonHyphenBoxes.length === 6) {
+              const left2 = nonHyphenBoxes.slice(0, 2);
+              const right4 = nonHyphenBoxes.slice(2, 6);
+              const leftRes = await recognizeDigitSegment(
+                binCanvas, binaryMask, band.y1, band.y2,
+                left2[0].x1, left2[1].x2, left2
+              );
+              const rightRes = await recognizeDigitSegment(
+                binCanvas, binaryMask, band.y1, band.y2,
+                right4[0].x1, right4[3].x2, right4
+              );
+              if (/^[1-9][0-9]$/.test(leftRes.digits) && /^[0-9]{4}$/.test(rightRes.digits)) {
+                rowPlateParts.push(`${leftRes.digits}-${rightRes.digits}`);
+                confSum += (leftRes.conf + rightRes.conf) / 2;
+                confCount++;
+                continue;
               }
+            }
 
-              const gapSplit = !isThreeRowMoto ? splitRowAtMainSpaceGap(binaryMask, binCanvas.width, band.y1, band.y2) : null;
-              if (gapSplit) {
-                const leftCharBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) < gapSplit.splitX);
-                const leftCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, gapSplit.splitX, 56);
-                await state.tesseractWorker.setParameters({
-                  tessedit_pageseg_mode: '7',
-                  tessedit_char_whitelist: CONSONANT_PREFIX_WHITELIST
-                });
-                const leftRes = await state.tesseractWorker.recognize(leftCanvas);
-                const rawLeftTxt = (leftRes?.data?.text || '').replace(/\s+/g, '').trim();
-                const leftChars = Array.from(rawLeftTxt);
-
-                let leftTxt = rawLeftTxt;
-                if (leftChars.length >= 2 && leftCharBoxes.length >= 2) {
-                  leftTxt = leftChars.map((ch, ci) => {
-                    const boxIdx = leftCharBoxes.length - (leftChars.length - ci);
-                    if (boxIdx >= 0 && boxIdx < leftCharBoxes.length) {
-                      return disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, leftCharBoxes[boxIdx]);
-                    }
-                    return ch;
-                  }).join('');
-                }
-
-                const rightDigitBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) > gapSplit.splitX);
-                const rightSeg = await recognizeDigitSegment(
-                  binCanvas,
-                  binaryMask,
-                  band.y1,
-                  band.y2,
-                  gapSplit.splitX,
-                  binCanvas.width - 1,
-                  rightDigitBoxes
-                );
-
-                if (leftTxt && rightSeg.digits) {
-                  rowPlateParts.push(leftTxt + rightSeg.digits);
-                  confSum += (Number(leftRes?.data?.confidence || 80) + rightSeg.conf) / 2;
-                  confCount++;
-                  continue;
-                }
-              }
-
+            const gapSplit = !isThreeRowMoto ? splitRowAtMainSpaceGap(binaryMask, binCanvas.width, band.y1, band.y2) : null;
+            if (gapSplit) {
+              const leftCharBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) < gapSplit.splitX);
+              const leftCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, gapSplit.splitX, 56);
               await state.tesseractWorker.setParameters({
                 tessedit_pageseg_mode: '7',
-                tessedit_char_whitelist: PLATE_WHITELIST
+                tessedit_char_whitelist: CONSONANT_PREFIX_WHITELIST
               });
-              const plateRes = await state.tesseractWorker.recognize(fullRowCanvas);
-              const strictLine = (plateRes?.data?.text || rawLine).trim();
-              if (strictLine) {
-                rowPlateParts.push(strictLine);
-                confSum += Math.max(Number(res?.data?.confidence || 0), Number(plateRes?.data?.confidence || 0));
-                confCount++;
+              const leftRes = await state.tesseractWorker.recognize(leftCanvas);
+              const rawLeftTxt = (leftRes?.data?.text || '').replace(/\s+/g, '').trim();
+              const leftChars = Array.from(rawLeftTxt);
+
+              let leftTxt = rawLeftTxt;
+              if (leftChars.length >= 2 && leftCharBoxes.length >= 2) {
+                leftTxt = leftChars.map((ch, ci) => {
+                  const boxIdx = leftCharBoxes.length - (leftChars.length - ci);
+                  if (boxIdx >= 0 && boxIdx < leftCharBoxes.length) {
+                    return disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, leftCharBoxes[boxIdx]);
+                  }
+                  return ch;
+                }).join('');
               }
+
+              const rightDigitBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) > gapSplit.splitX);
+              const rightSeg = await recognizeDigitSegment(
+                binCanvas,
+                binaryMask,
+                band.y1,
+                band.y2,
+                gapSplit.splitX,
+                binCanvas.width - 1,
+                rightDigitBoxes
+              );
+
+              if (leftTxt && rightSeg.digits) {
+                rowPlateParts.push(leftTxt + rightSeg.digits);
+                confSum += (Number(leftRes?.data?.confidence || 80) + rightSeg.conf) / 2;
+                confCount++;
+                continue;
+              }
+            }
+
+            const fullRowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 54);
+            await state.tesseractWorker.setParameters({
+              tessedit_pageseg_mode: '7',
+              tessedit_char_whitelist: PLATE_WHITELIST
+            });
+            const plateRes = await state.tesseractWorker.recognize(fullRowCanvas);
+            const strictLine = (plateRes?.data?.text || rowTexts[idx]).trim();
+            if (strictLine) {
+              rowPlateParts.push(strictLine);
+              confSum += Number(plateRes?.data?.confidence || 80);
+              confCount++;
             }
           }
 
@@ -3684,7 +3713,7 @@
             candidates.push({
               parsed: p1,
               ocrConf: confCount > 0 ? confSum / confCount : 85,
-              bonus: p1.valid ? 22 : 0,
+              bonus: p1.valid ? 24 : 0,
               unitBoxes: detectedUnitBoxes,
               provinceBoxes: detectedProvinceBoxes
             });
@@ -3784,7 +3813,6 @@
           const prep = preprocessPlateCrop(rawCrop);
           const { grayCanvas, binCanvas, binaryMask, width: pW, height: pH, quietPad, isRedPlate, quadInfo } = prep;
 
-          // Gate out non-plate scenes (rooms, faces, walls) before running OCR
           const rows = segmentPlateTextRows(binaryMask, pW, pH);
           const hasValidPlateGeometry = validatePlateStructure(binaryMask, pW, pH, quietPad, rows, isYoloConfirmed);
           if (!hasValidPlateGeometry) {
@@ -3809,8 +3837,7 @@
           const bestResult = await runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate);
           const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = bestResult;
 
-          // If not confirmed by YOLO, require either a matched province or a high-score valid Thai plate
-          if (!isYoloConfirmed && !parsed.province && (!parsed.valid || ocrConf < 76)) {
+          if (!isYoloConfirmed && !parsed.province && (!parsed.valid || ocrConf < 74)) {
             state.emptyCamFrames++;
             clearNoPlateDetectionUi();
             return;
