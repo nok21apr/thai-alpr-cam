@@ -1138,6 +1138,7 @@
         'อุทัยธานี', 'อุบลราชธานี', 'เบตง'
       ];
 
+      // 42 active Thai consonants used on DLT license plates (excludes obsolete ฃ, ฅ)
       const THAI_CONSONANTS = 'กขคฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ';
       const PLATE_WHITELIST = '0123456789-' + THAI_CONSONANTS;
       const CONSONANT_PREFIX_WHITELIST = '123456789' + THAI_CONSONANTS;
@@ -2713,12 +2714,6 @@
         return { splitX };
       }
 
-      /**
-       * Topological digit verification:
-       * - 8 requires 2 enclosed holes (0 holes -> 2)
-       * - 0, 6, 9 require >= 1 enclosed hole; if holes === 0 and glyph has
-       *   top/bottom bars + upper-left open + lower-right open, it is strictly '2'.
-       */
       function verifySingleDigitWithTopology(digitChar, mask, w, box) {
         const bw = box.x2 - box.x1 + 1;
         const bh = box.y2 - box.y1 + 1;
@@ -2791,66 +2786,197 @@
         return digitChar;
       }
 
-      function measureUpperLeftHeadDensity(mask, w, bx1, bx2, by1, by2) {
-        const bw = bx2 - bx1 + 1;
-        const bh = by2 - by1 + 1;
-        if (bw < 8 || bh < 10) return 0;
+      /**
+       * Comprehensive geometric analyzer for Thai consonants ก–ฮ on DLT plates.
+       * Uses wide dead-zones so tilted/noisy glyphs are never falsely altered.
+       */
+      function analyzeGlyphGeometry(mask, w, box) {
+        const bw = box.x2 - box.x1 + 1;
+        const bh = box.y2 - box.y1 + 1;
+        if (bw < 6 || bh < 8) return { valid: false };
 
-        const x0 = bx1 + Math.floor(bw * 0.24);
-        const x1 = bx1 + Math.ceil(bw * 0.62);
-        const y0 = by1 + Math.floor(bh * 0.08);
-        const y1 = by1 + Math.ceil(bh * 0.46);
-        let ink = 0, area = 0;
+        const aspect = bw / bh;
+        const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
 
-        for (let y = y0; y <= y1; y++) {
+        // 1. Top-center open depth (ธ, บ, พ, ย, น, ม, ข, ช vs จ, ก, ค, ด, ต, ล, ส, อ, ฮ)
+        const tcStartX = box.x1 + Math.floor(bw * 0.34);
+        const tcEndX = box.x1 + Math.ceil(bw * 0.68);
+        let topOpenDepth = 0;
+        for (let x = tcStartX; x <= tcEndX; x++) {
+          let openPx = 0;
+          for (let y = box.y1; y <= box.y2; y++) {
+            if (!mask[y * w + x]) openPx++;
+            else break;
+          }
+          const ratio = openPx / bh;
+          if (ratio > topOpenDepth) topOpenDepth = ratio;
+        }
+
+        // 2. Top-center roof dip (ต, ซ vs ด, ค, ล, ข)
+        const findMinInkY = (x0, x1) => {
+          let bestY = box.y2;
           for (let x = x0; x <= x1; x++) {
-            area++;
-            if (mask[y * w + x]) ink++;
+            for (let y = box.y1; y <= box.y2; y++) {
+              if (mask[y * w + x]) {
+                if (y < bestY) bestY = y;
+                break;
+              }
+            }
+          }
+          return bestY;
+        };
+        const leftShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.14), box.x1 + Math.ceil(bw * 0.34));
+        const centerRoofY = findMinInkY(box.x1 + Math.floor(bw * 0.42), box.x1 + Math.ceil(bw * 0.58));
+        const rightShoulderY = findMinInkY(box.x1 + Math.floor(bw * 0.66), box.x1 + Math.ceil(bw * 0.86));
+        const topCenterDip = (centerRoofY - Math.max(leftShoulderY, rightShoulderY)) / bh;
+
+        // 3. Tall right ascender check (ป, ฝ, ฟ) vs standard-height characters
+        const topBandY1 = box.y1 + Math.max(2, Math.floor(bh * 0.22));
+        const split65X = box.x1 + Math.floor(bw * 0.65);
+        let tlInk = 0, tlArea = 0, trInk = 0, trArea = 0;
+        for (let y = box.y1; y <= topBandY1; y++) {
+          for (let x = box.x1; x <= box.x2; x++) {
+            if (x < split65X) {
+              tlArea++;
+              if (mask[y * w + x]) tlInk++;
+            } else {
+              trArea++;
+              if (mask[y * w + x]) trInk++;
+            }
           }
         }
-        return area > 0 ? ink / area : 0;
+        const topLeftRatio = tlArea > 0 ? tlInk / tlArea : 0;
+        const topRightRatio = trArea > 0 ? trInk / trArea : 0;
+        const hasTopAscender = aspect < 0.72 && topLeftRatio <= 0.06 && topRightRatio >= 0.28;
+
+        // 4. Extreme top-right tail flick (ส vs ล, ศ vs ค, ฮ vs อ, ช vs ข)
+        const etrX0 = box.x1 + Math.floor(bw * 0.82);
+        const etrY1 = box.y1 + Math.max(2, Math.floor(bh * 0.18));
+        let etrInk = 0, etrArea = 0;
+        for (let y = box.y1; y <= etrY1; y++) {
+          for (let x = etrX0; x <= box.x2; x++) {
+            etrArea++;
+            if (mask[y * w + x]) etrInk++;
+          }
+        }
+        const extremeTopRightInk = etrArea > 0 ? etrInk / etrArea : 0;
+
+        // 5. Center peak height (ผ vs พ)
+        const midPeakTopY = findMinInkY(box.x1 + Math.floor(bw * 0.38), box.x1 + Math.ceil(bw * 0.62));
+        const centerPeakRatio = (box.y2 - midPeakTopY + 1) / bh;
+
+        // 6. Upper-left head density (ฆ vs ผ/พ)
+        const uhX0 = box.x1 + Math.floor(bw * 0.24);
+        const uhX1 = box.x1 + Math.ceil(bw * 0.62);
+        const uhY0 = box.y1 + Math.floor(bh * 0.08);
+        const uhY1 = box.y1 + Math.ceil(bh * 0.46);
+        let uhInk = 0, uhArea = 0;
+        for (let y = uhY0; y <= uhY1; y++) {
+          for (let x = uhX0; x <= uhX1; x++) {
+            uhArea++;
+            if (mask[y * w + x]) uhInk++;
+          }
+        }
+        const upperHeadFill = uhArea > 0 ? uhInk / uhArea : 0;
+
+        // 7. Center cross-bar ink (ษ vs บ)
+        const mcX0 = box.x1 + Math.floor(bw * 0.30);
+        const mcX1 = box.x1 + Math.ceil(bw * 0.70);
+        const mcY0 = box.y1 + Math.floor(bh * 0.32);
+        const mcY1 = box.y1 + Math.ceil(bh * 0.68);
+        let mcInk = 0, mcArea = 0;
+        for (let y = mcY0; y <= mcY1; y++) {
+          for (let x = mcX0; x <= mcX1; x++) {
+            mcArea++;
+            if (mask[y * w + x]) mcInk++;
+          }
+        }
+        const midCrossInk = mcArea > 0 ? mcInk / mcArea : 0;
+
+        // 8. Lower-left vs lower-right loop density (ม vs น, ถ/ภ vs ก)
+        const loY0 = box.y1 + Math.floor(bh * 0.58);
+        const llX1 = box.x1 + Math.floor(bw * 0.42);
+        const lrX0 = box.x1 + Math.ceil(bw * 0.58);
+        let llInk = 0, llArea = 0, lrInk = 0, lrArea = 0;
+        for (let y = loY0; y <= box.y2; y++) {
+          for (let x = box.x1; x <= llX1; x++) {
+            llArea++;
+            if (mask[y * w + x]) llInk++;
+          }
+          for (let x = lrX0; x <= box.x2; x++) {
+            lrArea++;
+            if (mask[y * w + x]) lrInk++;
+          }
+        }
+        const lowerLeftInk = llArea > 0 ? llInk / llArea : 0;
+        const lowerRightInk = lrArea > 0 ? lrInk / lrArea : 0;
+
+        return {
+          valid: true,
+          aspect,
+          holes,
+          topOpenDepth,
+          topCenterDip,
+          hasTopAscender,
+          extremeTopRightInk,
+          centerPeakRatio,
+          upperHeadFill,
+          midCrossInk,
+          lowerLeftInk,
+          lowerRightInk
+        };
       }
 
       function disambiguateThaiConsonantGlyph(ocrChar, mask, w, box) {
-        if (ocrChar === 'จ' || ocrChar === 'ธ') {
-          const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
-          const topOpenDepth = measureTopCenterOpenDepth(mask, w, box.x1, box.x2, box.y1, box.y2);
-          if (ocrChar === 'จ' && topOpenDepth >= 0.48 && holes === 0) return 'ธ';
-          if (ocrChar === 'ธ' && topOpenDepth <= 0.12 && holes >= 1) return 'จ';
+        if (!ocrChar || !THAI_CONSONANTS.includes(ocrChar)) return ocrChar;
+
+        const g = analyzeGlyphGeometry(mask, w, box);
+        if (!g.valid) return ocrChar;
+
+        // Group 1: จ ↔ ธ
+        if (ocrChar === 'จ' && g.topOpenDepth >= 0.48 && g.holes === 0) return 'ธ';
+        if (ocrChar === 'ธ' && g.topOpenDepth <= 0.12 && g.holes >= 1) return 'จ';
+
+        // Group 2: ผ ↔ พ ↔ ฝ ↔ ฟ ↔ ฆ
+        if (ocrChar === 'ฝ' && !g.hasTopAscender) return 'ผ';
+        if (ocrChar === 'ฟ' && !g.hasTopAscender) return 'พ';
+        if (ocrChar === 'ผ' && (g.holes >= 2 || g.upperHeadFill >= 0.36)) return 'ฆ';
+        if (ocrChar === 'ฆ' && g.holes === 0 && g.upperHeadFill < 0.20) return 'ผ';
+        if (ocrChar === 'ผ' && g.holes === 0 && g.centerPeakRatio >= 0.85 && g.upperHeadFill < 0.24) return 'พ';
+        if (ocrChar === 'พ' && g.holes === 0 && g.centerPeakRatio <= 0.64 && g.upperHeadFill < 0.24) return 'ผ';
+
+        // Group 3: บ ↔ ป ↔ ษ
+        if (ocrChar === 'ป' && !g.hasTopAscender) return 'บ';
+        if (ocrChar === 'บ' && g.hasTopAscender && g.aspect < 0.66) return 'ป';
+        if (ocrChar === 'บ' && (g.holes >= 1 || g.midCrossInk >= 0.34)) return 'ษ';
+        if (ocrChar === 'ษ' && g.holes === 0 && g.topOpenDepth >= 0.58 && g.midCrossInk <= 0.12) return 'บ';
+
+        // Group 4: ด ↔ ต ↔ ค
+        if (ocrChar === 'ด' && g.topCenterDip >= 0.13) return 'ต';
+        if (ocrChar === 'ต' && g.topCenterDip <= 0.02) return 'ด';
+        if (ocrChar === 'ค' && g.holes >= 1 && g.lowerLeftInk >= 0.36) {
+          return g.topCenterDip >= 0.13 ? 'ต' : 'ด';
         }
 
-        if (ocrChar === 'ผ' || ocrChar === 'ฆ') {
-          const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
-          const upperHeadFill = measureUpperLeftHeadDensity(mask, w, box.x1, box.x2, box.y1, box.y2);
-          if (ocrChar === 'ผ' && (holes >= 2 || upperHeadFill >= 0.34)) return 'ฆ';
-          if (ocrChar === 'ฆ' && holes <= 1 && upperHeadFill < 0.22) return 'ผ';
-        }
+        // Group 5: Tail flick pairs (ล ↔ ส, ค ↔ ศ, อ ↔ ฮ, ข ↔ ช)
+        if (ocrChar === 'ล' && g.extremeTopRightInk >= 0.26) return 'ส';
+        if (ocrChar === 'ส' && g.extremeTopRightInk <= 0.08) return 'ล';
+        if (ocrChar === 'ค' && g.extremeTopRightInk >= 0.26 && g.holes === 0) return 'ศ';
+        if (ocrChar === 'ศ' && g.extremeTopRightInk <= 0.08) return 'ค';
+        if (ocrChar === 'อ' && g.extremeTopRightInk >= 0.26 && g.holes >= 1) return 'ฮ';
+        if (ocrChar === 'ฮ' && g.extremeTopRightInk <= 0.08 && g.holes >= 1) return 'อ';
+        if (ocrChar === 'ข' && g.extremeTopRightInk >= 0.26) return 'ช';
+        if (ocrChar === 'ช' && g.extremeTopRightInk <= 0.08) return 'ข';
+
+        // Group 6: ม ↔ น
+        if (ocrChar === 'ม' && g.lowerRightInk >= 0.34 && g.lowerLeftInk <= 0.16) return 'น';
+        if (ocrChar === 'น' && g.lowerLeftInk >= 0.34 && g.lowerRightInk <= 0.16) return 'ม';
+
+        // Group 7: ก ↔ ถ ↔ ภ
+        if (ocrChar === 'ก' && g.holes >= 1 && g.lowerLeftInk >= 0.36) return 'ถ';
+        if ((ocrChar === 'ถ' || ocrChar === 'ภ') && g.holes === 0 && g.lowerLeftInk <= 0.18 && g.topOpenDepth <= 0.12) return 'ก';
 
         return ocrChar;
-      }
-
-      function measureTopCenterOpenDepth(mask, w, bx1, bx2, by1, by2) {
-        const bw = bx2 - bx1 + 1;
-        const bh = by2 - by1 + 1;
-        if (bw < 6 || bh < 8) return 0;
-
-        const startX = bx1 + Math.floor(bw * 0.34);
-        const endX = bx1 + Math.ceil(bw * 0.68);
-        let maxDepthRatio = 0;
-
-        for (let x = startX; x <= endX; x++) {
-          let openPixels = 0;
-          for (let y = by1; y <= by2; y++) {
-            if (!mask[y * w + x]) {
-              openPixels++;
-            } else {
-              break;
-            }
-          }
-          const ratio = openPixels / bh;
-          if (ratio > maxDepthRatio) maxDepthRatio = ratio;
-        }
-        return maxDepthRatio;
       }
 
       function countEnclosedWhiteHoles(mask, w, bx1, bx2, by1, by2) {
@@ -3286,7 +3412,6 @@
               const digitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
               for (const b of digitBoxes) detectedUnitBoxes.push({ ...b, kind: 'digit' });
 
-              // Pass A: Full-row line OCR (preserves multi-digit baseline context) + topology verification
               const rowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 52);
               await state.tesseractWorker.setParameters({
                 tessedit_pageseg_mode: '7',
@@ -3306,7 +3431,6 @@
                 continue;
               }
 
-              // Pass B: Per-digit isolated OCR + topology verification
               if (digitBoxes.length >= 1 && digitBoxes.length <= 4) {
                 let digitsStr = '';
                 for (const box of digitBoxes) {
@@ -3361,11 +3485,16 @@
                 const rawLeftTxt = (leftRes?.data?.text || '').replace(/\s+/g, '').trim();
                 const leftChars = Array.from(rawLeftTxt);
 
+                // Right-align Thai consonants to their corresponding character boxes
                 let leftTxt = rawLeftTxt;
-                if (leftChars.length === leftCharBoxes.length && leftChars.length >= 2) {
-                  leftTxt = leftChars.map((ch, ci) =>
-                    disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, leftCharBoxes[ci])
-                  ).join('');
+                if (leftChars.length >= 2 && leftCharBoxes.length >= 2) {
+                  leftTxt = leftChars.map((ch, ci) => {
+                    const boxIdx = leftCharBoxes.length - (leftChars.length - ci);
+                    if (boxIdx >= 0 && boxIdx < leftCharBoxes.length) {
+                      return disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, leftCharBoxes[boxIdx]);
+                    }
+                    return ch;
+                  }).join('');
                 }
 
                 const rightDigitBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) > gapSplit.splitX);
