@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Thai ALPR" />
-  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX, Perspective Unwarping และ Character-Level OCR เชื่อมต่อ Google Sheets" />
+  <meta name="description" content="ระบบอ่านป้ายทะเบียนรถไทยอัตโนมัติด้วย YOLOv8 ONNX, Flat-Field Shadow Removal และ Slanted Polygon OCR เชื่อมต่อ Google Sheets" />
   <title>Thai ALPR Vision — ระบบอ่านป้ายทะเบียนอัตโนมัติ</title>
 
   <link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230f172a'/%3E%3Cstop offset='100%25' stop-color='%23115e59'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='30' fill='url(%23g)'/%3E%3Cpath d='M22 42V28a6 6 0 0 1 6-6h14M106 42V28a6 6 0 0 0-6-6H86M22 86v14a6 6 0 0 0 6 6h14M106 86v14a6 6 0 0 1-6 6H86' fill='none' stroke='%232dd4bf' stroke-width='6' stroke-linecap='round'/%3E%3Crect x='26' y='44' width='76' height='40' rx='8' fill='%23f8fafc' stroke='%230f172a' stroke-width='3'/%3E%3Ctext x='64' y='71' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='21' fill='%230f172a'%3EALPR%3C/text%3E%3Cline x1='18' y1='64' x2='110' y2='64' stroke='%2338bdf8' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
@@ -1114,9 +1114,9 @@
       ];
 
       const STORAGE_KEYS = {
-        SETTINGS: 'thai_alpr_settings_v9',
-        LOGS: 'thai_alpr_logs_v9',
-        QUEUE: 'thai_alpr_sync_queue_v9'
+        SETTINGS: 'thai_alpr_settings_v10',
+        LOGS: 'thai_alpr_logs_v10',
+        QUEUE: 'thai_alpr_sync_queue_v10'
       };
 
       const THAI_PROVINCES = [
@@ -1807,9 +1807,6 @@
         return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
       }
 
-      /**
-       * Fits y = m * x + c robustly via Theil-Sen median pairwise slope.
-       */
       function fitRobustLineYX(pts) {
         if (pts.length < 4) return null;
         const slopes = [];
@@ -1829,9 +1826,6 @@
         return { m, c };
       }
 
-      /**
-       * Fits x = k * y + d robustly via Theil-Sen median pairwise slope.
-       */
       function fitRobustLineXY(pts) {
         if (pts.length < 4) return null;
         const slopes = [];
@@ -1851,11 +1845,6 @@
         return { k, d };
       }
 
-      /**
-       * Estimates the 4 corners (TL, TR, BR, BL) of the license plate inside rawCrop
-       * so angled/skewed guardhouse plates are straightened before OCR and sub-boxes
-       * are rendered at the exact tilt & perspective of the plate.
-       */
       function detectPlateQuadGeometry(rawCrop) {
         const origW = rawCrop.width;
         const origH = rawCrop.height;
@@ -1888,10 +1877,9 @@
         const otsu = computeOtsuThreshold(lum);
         const surface = new Uint8Array(w * h);
         for (let i = 0; i < w * h; i++) {
-          surface[i] = isRed ? redMask[i] : (lum[i] >= otsu * 0.88 ? 1 : 0);
+          surface[i] = isRed ? redMask[i] : (lum[i] >= otsu * 0.85 ? 1 : 0);
         }
 
-        // Find largest bright/red plate surface component overlapping center
         const visited = new Uint8Array(w * h);
         let bestComp = null;
         const cx0 = Math.floor(w * 0.25), cx1 = Math.ceil(w * 0.75);
@@ -1996,10 +1984,11 @@
               topTiltDeg <= 32 && botTiltDeg <= 32 && leftShearDeg <= 32;
 
             if (validSpan) {
-              const padX = 3;
-              const padY = 3;
-              const clampX = (v) => Math.max(0, Math.min(origW, (v / scale)));
-              const clampY = (v) => Math.max(0, Math.min(origH, (v / scale)));
+              // Generous outward padding so corner characters (e.g., ฆ) never get pinched
+              const padX = 6;
+              const padY = 5;
+              const clampX = (v) => Math.max(0, Math.min(origW, v / scale));
+              const clampY = (v) => Math.max(0, Math.min(origH, v / scale));
 
               const quad = [
                 { x: clampX(tl.x - padX), y: clampY(tl.y - padY) },
@@ -2010,14 +1999,18 @@
 
               const maxTilt = Math.max(topTiltDeg, botTiltDeg, leftShearDeg);
               if (maxTilt < 1.1) {
-                return { corners: defaultCorners, isSkewed: false, tiltDeg: 0 };
+                return { corners: defaultCorners, isSkewed: false, needsPixelWarp: false, tiltDeg: 0 };
               }
-              return { corners: quad, isSkewed: true, tiltDeg: Math.round(topTiltDeg * 10) / 10 };
+              return {
+                corners: quad,
+                isSkewed: true,
+                needsPixelWarp: maxTilt >= 4.0,
+                tiltDeg: Math.round(topTiltDeg * 10) / 10
+              };
             }
           }
         }
 
-        // Fallback: estimate text baseline tilt directly from dark glyph centroids
         const stripPts = [];
         for (let x = Math.round(w * 0.16); x <= Math.round(w * 0.84); x += 4) {
           let sumY = 0, cnt = 0;
@@ -2042,16 +2035,18 @@
               { x: Math.min(origW, origW - shearX), y: Math.min(origH, origH + dyHalf) },
               { x: Math.max(0, -shearX), y: Math.min(origH, origH - dyHalf) }
             ];
-            return { corners: quad, isSkewed: true, tiltDeg: Math.round(Math.abs(textTiltDeg) * 10) / 10 };
+            return {
+              corners: quad,
+              isSkewed: true,
+              needsPixelWarp: Math.abs(textTiltDeg) >= 4.0,
+              tiltDeg: Math.round(Math.abs(textTiltDeg) * 10) / 10
+            };
           }
         }
 
-        return { corners: defaultCorners, isSkewed: false, tiltDeg: 0 };
+        return { corners: defaultCorners, isSkewed: false, needsPixelWarp: false, tiltDeg: 0 };
       }
 
-      /**
-       * Solves 3x3 homography mapping destination rect (0,0)-(dstW,dstH) -> source quad [TL, TR, BR, BL].
-       */
       function computeRectToQuadHomography(dstW, dstH, quad) {
         const dstPts = [
           { x: 0, y: 0 },
@@ -2092,7 +2087,7 @@
             b[row] -= factor * b[col];
           }
         }
-        return b; // [h0..h7]
+        return b;
       }
 
       function applyHomography(H, u, v) {
@@ -2105,7 +2100,7 @@
         };
       }
 
-      function warpQuadToRectifiedCanvas(rawCrop, quad, isSkewed) {
+      function warpQuadToRectifiedCanvas(rawCrop, quad, needsPixelWarp) {
         const topW = Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y);
         const botW = Math.hypot(quad[2].x - quad[3].x, quad[2].y - quad[3].y);
         const leftH = Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y);
@@ -2121,7 +2116,7 @@
         rectCanvas.height = targetH;
         const rctx = rectCanvas.getContext('2d', { willReadFrequently: true });
 
-        if (!isSkewed || !H) {
+        if (!needsPixelWarp || !H) {
           rctx.drawImage(rawCrop, 0, 0, targetW, targetH);
           return { rectCanvas, targetW, targetH, H };
         }
@@ -2168,43 +2163,82 @@
       }
 
       /* ========================================================================
-         8. WARM-SUPPRESSED PREPROCESSING ON RECTIFIED PLATE
+         8. LOCAL FLAT-FIELD SHADOW NORMALIZATION + WARM-SUPPRESSED BINARIZATION
          ======================================================================== */
+      function normalizeIlluminationFlatField(gray, w, h) {
+        const stride = w + 1;
+        const integral = new Float64Array(stride * (h + 1));
+        for (let y = 0; y < h; y++) {
+          let rowSum = 0;
+          const srcOff = y * w;
+          const dstOff = (y + 1) * stride;
+          const prevOff = y * stride;
+          for (let x = 0; x < w; x++) {
+            rowSum += gray[srcOff + x];
+            integral[dstOff + x + 1] = integral[prevOff + x + 1] + rowSum;
+          }
+        }
+
+        const rad = Math.max(18, Math.round(Math.min(w, h) * 0.18));
+        const out = new Uint8Array(w * h);
+        for (let y = 0; y < h; y++) {
+          const y0 = Math.max(0, y - rad);
+          const y1 = Math.min(h - 1, y + rad);
+          const r0 = y0 * stride;
+          const r1 = (y1 + 1) * stride;
+          for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - rad);
+            const x1 = Math.min(w - 1, x + rad);
+            const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+            const sum = integral[r1 + x1 + 1] - integral[r0 + x1 + 1] - integral[r1 + x0] + integral[r0 + x0];
+            const localMean = sum / area;
+            const estBg = Math.max(55, localMean * 1.15);
+            const flat = Math.round((gray[y * w + x] / estBg) * 225);
+            out[y * w + x] = flat > 255 ? 255 : flat;
+          }
+        }
+        return out;
+      }
+
       function preprocessPlateCrop(rawCrop) {
         const quadInfo = detectPlateQuadGeometry(rawCrop);
         const { rectCanvas, targetW, targetH, H } = warpQuadToRectifiedCanvas(
           rawCrop,
           quadInfo.corners,
-          quadInfo.isSkewed
+          quadInfo.needsPixelWarp
         );
+
+        // Extract warm-suppressed luminance on rectified plate BEFORE adding quiet padding
+        const rData = rectCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, targetW, targetH).data;
+        const rectTotal = targetW * targetH;
+        const rawGray = new Uint8Array(rectTotal);
+        let redDominantCount = 0;
+
+        for (let i = 0; i < rectTotal; i++) {
+          const p = i * 4;
+          const r = rData[p], g = rData[p + 1], b = rData[p + 2];
+          const maxRG = Math.max(r, g);
+          rawGray[i] = Math.round(0.55 * maxRG + 0.35 * r + 0.10 * g);
+          if (r > 135 && r > g * 1.45 && r > b * 1.45) redDominantCount++;
+        }
+        const isRedPlate = (redDominantCount / rectTotal) > 0.28;
+
+        // Flatten uneven guardhouse shadows so dark corners (e.g., 586) never turn black
+        const flatRectGray = normalizeIlluminationFlatField(rawGray, targetW, targetH);
 
         const quietPad = 20;
         const w = targetW + quietPad * 2;
         const h = targetH + quietPad * 2;
-
-        const workCanvas = document.createElement('canvas');
-        workCanvas.width = w;
-        workCanvas.height = h;
-        const wctx = workCanvas.getContext('2d', { willReadFrequently: true });
-        wctx.fillStyle = '#ffffff';
-        wctx.fillRect(0, 0, w, h);
-        wctx.drawImage(rectCanvas, quietPad, quietPad);
-
-        const imgData = wctx.getImageData(0, 0, w, h);
-        const data = imgData.data;
         const total = w * h;
 
-        const grayWarm = new Uint8Array(total);
-        let redDominantCount = 0;
-
-        for (let i = 0; i < total; i++) {
-          const p = i * 4;
-          const r = data[p], g = data[p + 1], b = data[p + 2];
-          const maxRG = Math.max(r, g);
-          grayWarm[i] = Math.round(0.55 * maxRG + 0.35 * r + 0.10 * g);
-          if (r > 135 && r > g * 1.45 && r > b * 1.45) redDominantCount++;
+        const grayWarm = new Uint8Array(total).fill(245);
+        for (let y = 0; y < targetH; y++) {
+          const srcOff = y * targetW;
+          const dstOff = (y + quietPad) * w + quietPad;
+          for (let x = 0; x < targetW; x++) {
+            grayWarm[dstOff + x] = flatRectGray[srcOff + x];
+          }
         }
-        const isRedPlate = (redDominantCount / total) > 0.28;
 
         const grayCanvas = document.createElement('canvas');
         grayCanvas.width = w;
@@ -2330,15 +2364,15 @@
             const innerH = h - quietPad * 2;
 
             const touchesPerimeter =
-              minX <= quietPad + 3 ||
-              maxX >= w - quietPad - 4 ||
-              minY <= quietPad + 3 ||
-              maxY >= h - quietPad - 4;
+              minX <= quietPad + 2 ||
+              maxX >= w - quietPad - 3 ||
+              minY <= quietPad + 2 ||
+              maxY >= h - quietPad - 3;
 
             const isFullBoxFrame = bw > innerW * 0.68 && bh > innerH * 0.68;
-            const isHorizontalBorderBar = bw > innerW * 0.52 && bh < innerH * 0.14;
-            const isVerticalBorderBar = bh > innerH * 0.52 && bw < innerW * 0.09;
-            const isEdgeRimLeak = touchesPerimeter && (bw > innerW * 0.42 || bh > innerH * 0.62);
+            const isHorizontalBorderBar = bw > innerW * 0.55 && bh < innerH * 0.13;
+            const isVerticalBorderBar = bh > innerH * 0.55 && bw < innerW * 0.08;
+            const isEdgeRimLeak = touchesPerimeter && (bw > innerW * 0.52 || bh > innerH * 0.68);
             const isTinySpeckle = comp.length < 18;
 
             if (isFullBoxFrame || isHorizontalBorderBar || isVerticalBorderBar || isEdgeRimLeak || isTinySpeckle) {
@@ -2423,10 +2457,6 @@
         });
       }
 
-      /**
-       * Splits overly wide blobs (> 1.15 * rowH) at vertical ink-projection valleys
-       * so touching digits never collapse into one giant rectangle.
-       */
       function splitWideBlobAtValleys(mask, w, box, rowH) {
         if (box.isHyphen || box.w <= rowH * 1.15) return [box];
 
@@ -2485,10 +2515,6 @@
         return pieces.length > 0 ? pieces : [box];
       }
 
-      /**
-       * Extracts individual bounding boxes for every Thai letter, hyphen, and digit
-       * inside a rectified text row.
-       */
       function extractCharBoxesInRow(mask, w, y1, y2) {
         const rowH = y2 - y1 + 1;
         const subH = rowH;
@@ -2557,7 +2583,6 @@
           const minW = Math.min(prev.w, box.w);
           const combinedW = Math.max(prev.x2, box.x2) - Math.min(prev.x1, box.x1) + 1;
 
-          // Merge ONLY vertically stacked parts of the same Thai glyph (e.g., ฐ, ญ)
           const isVerticalPart =
             overlapX >= minW * 0.42 &&
             !prev.isHyphen &&
@@ -2593,10 +2618,6 @@
         return { x1: minX, y1, x2: maxX, y2 };
       }
 
-      /**
-       * Maps a rectified box (x1, y1, x2, y2) back through the plate's 3x3 Homography H
-       * into a 4-point slanted/perspective polygon in full source coordinates.
-       */
       function mapRectifiedBoxToSlantedPoly(rectBox, bestBox, prepMeta) {
         const { quietPad, H } = prepMeta;
         const u1 = rectBox.x1 - quietPad;
@@ -2701,17 +2722,45 @@
         return holes === 0 ? '2' : '8';
       }
 
-      function disambiguateThaiConsonantGlyph(ocrChar, mask, w, box) {
-        if (ocrChar !== 'จ' && ocrChar !== 'ธ') return ocrChar;
-        const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
-        const topOpenDepth = measureTopCenterOpenDepth(mask, w, box.x1, box.x2, box.y1, box.y2);
+      /**
+       * Measures ink density in the upper-left-center zone of a glyph to separate
+       * ฆ (which has an upper-left head loop & horizontal neck) from ผ (empty upper center).
+       */
+      function measureUpperLeftHeadDensity(mask, w, bx1, bx2, by1, by2) {
+        const bw = bx2 - bx1 + 1;
+        const bh = by2 - by1 + 1;
+        if (bw < 8 || bh < 10) return 0;
 
-        if (ocrChar === 'จ' && topOpenDepth >= 0.46 && holes === 0) {
-          return 'ธ';
+        const x0 = bx1 + Math.floor(bw * 0.24);
+        const x1 = bx1 + Math.ceil(bw * 0.62);
+        const y0 = by1 + Math.floor(bh * 0.08);
+        const y1 = by1 + Math.ceil(bh * 0.46);
+        let ink = 0, area = 0;
+
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            area++;
+            if (mask[y * w + x]) ink++;
+          }
         }
-        if (ocrChar === 'ธ' && topOpenDepth <= 0.24) {
-          return 'จ';
+        return area > 0 ? ink / area : 0;
+      }
+
+      function disambiguateThaiConsonantGlyph(ocrChar, mask, w, box) {
+        if (ocrChar === 'จ' || ocrChar === 'ธ') {
+          const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
+          const topOpenDepth = measureTopCenterOpenDepth(mask, w, box.x1, box.x2, box.y1, box.y2);
+          if (ocrChar === 'จ' && topOpenDepth >= 0.46 && holes === 0) return 'ธ';
+          if (ocrChar === 'ธ' && topOpenDepth <= 0.24) return 'จ';
         }
+
+        if (ocrChar === 'ผ' || ocrChar === 'ฆ') {
+          const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
+          const upperHeadFill = measureUpperLeftHeadDensity(mask, w, box.x1, box.x2, box.y1, box.y2);
+          if (ocrChar === 'ผ' && (holes >= 2 || upperHeadFill >= 0.34)) return 'ฆ';
+          if (ocrChar === 'ฆ' && holes <= 1 && upperHeadFill < 0.22) return 'ผ';
+        }
+
         return ocrChar;
       }
 
@@ -3223,13 +3272,23 @@
 
               const gapSplit = !isThreeRowMoto ? splitRowAtMainSpaceGap(binaryMask, binCanvas.width, band.y1, band.y2) : null;
               if (gapSplit) {
+                const leftCharBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) < gapSplit.splitX);
                 const leftCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, gapSplit.splitX, 56);
                 await state.tesseractWorker.setParameters({
                   tessedit_pageseg_mode: '7',
                   tessedit_char_whitelist: CONSONANT_PREFIX_WHITELIST
                 });
                 const leftRes = await state.tesseractWorker.recognize(leftCanvas);
-                const leftTxt = (leftRes?.data?.text || '').trim();
+                const rawLeftTxt = (leftRes?.data?.text || '').replace(/\s+/g, '').trim();
+                const leftChars = Array.from(rawLeftTxt);
+
+                // Disambiguate each prefix character against its segmented box (fixes ฆ vs ผ, ธ vs จ)
+                let leftTxt = rawLeftTxt;
+                if (leftChars.length === leftCharBoxes.length && leftChars.length >= 2) {
+                  leftTxt = leftChars.map((ch, ci) =>
+                    disambiguateThaiConsonantGlyph(ch, binaryMask, binCanvas.width, leftCharBoxes[ci])
+                  ).join('');
+                }
 
                 const rightDigitBoxes = rowUnitBoxes.filter((b) => !b.isHyphen && ((b.x1 + b.x2) / 2) > gapSplit.splitX);
                 let rightTxt = '';
@@ -3421,7 +3480,7 @@
           el.detectedPlateType.textContent = parsed.category;
           el.plateBadgeBox.className = 'plate-badge-box ' + (parsed.badgeClass || '');
           el.metaConfidence.textContent = `ความมั่นใจ: ${combinedConf}%`;
-          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector}${quadInfo.isSkewed ? ` (ปรับเอียง ${quadInfo.tiltDeg}°)` : ''}`;
+          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector}${quadInfo.isSkewed ? ` (มุมเอียง ${quadInfo.tiltDeg}°)` : ''}`;
           el.metaLatency.textContent = `เวลา: ${elapsed} ms`;
           el.stageOverlayBadge.textContent = parsed.valid ? `พบป้าย: ${parsed.plate}` : 'ตรวจสอบความถูกต้อง';
 
