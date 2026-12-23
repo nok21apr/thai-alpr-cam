@@ -1114,9 +1114,9 @@
       ];
 
       const STORAGE_KEYS = {
-        SETTINGS: 'thai_alpr_settings_v10',
-        LOGS: 'thai_alpr_logs_v10',
-        QUEUE: 'thai_alpr_sync_queue_v10'
+        SETTINGS: 'thai_alpr_settings_v11',
+        LOGS: 'thai_alpr_logs_v11',
+        QUEUE: 'thai_alpr_sync_queue_v11'
       };
 
       const THAI_PROVINCES = [
@@ -1984,7 +1984,6 @@
               topTiltDeg <= 32 && botTiltDeg <= 32 && leftShearDeg <= 32;
 
             if (validSpan) {
-              // Generous outward padding so corner characters (e.g., ฆ) never get pinched
               const padX = 6;
               const padY = 5;
               const clampX = (v) => Math.max(0, Math.min(origW, v / scale));
@@ -2208,7 +2207,6 @@
           quadInfo.needsPixelWarp
         );
 
-        // Extract warm-suppressed luminance on rectified plate BEFORE adding quiet padding
         const rData = rectCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, targetW, targetH).data;
         const rectTotal = targetW * targetH;
         const rawGray = new Uint8Array(rectTotal);
@@ -2223,7 +2221,6 @@
         }
         const isRedPlate = (redDominantCount / rectTotal) > 0.28;
 
-        // Flatten uneven guardhouse shadows so dark corners (e.g., 586) never turn black
         const flatRectGray = normalizeIlluminationFlatField(rawGray, targetW, targetH);
 
         const quietPad = 20;
@@ -2716,16 +2713,84 @@
         return { splitX };
       }
 
+      /**
+       * Topological digit verification:
+       * - 8 requires 2 enclosed holes (0 holes -> 2)
+       * - 0, 6, 9 require >= 1 enclosed hole; if holes === 0 and glyph has
+       *   top/bottom bars + upper-left open + lower-right open, it is strictly '2'.
+       */
       function verifySingleDigitWithTopology(digitChar, mask, w, box) {
-        if (digitChar !== '8') return digitChar;
+        const bw = box.x2 - box.x1 + 1;
+        const bh = box.y2 - box.y1 + 1;
+        if (bw < 4 || bh < 8) return digitChar;
+
+        const aspect = bw / bh;
+        if (aspect < 0.36) return '1';
+
         const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
-        return holes === 0 ? '2' : '8';
+
+        if (digitChar === '8' && holes === 0) {
+          return '2';
+        }
+
+        if (holes === 0) {
+          const midX = box.x1 + Math.floor(bw * 0.5);
+          const topEndY = box.y1 + Math.max(2, Math.floor(bh * 0.18));
+          const botStartY = box.y2 - Math.max(2, Math.floor(bh * 0.18));
+          const upY0 = box.y1 + Math.floor(bh * 0.22);
+          const upY1 = box.y1 + Math.floor(bh * 0.44);
+          const loY0 = box.y1 + Math.floor(bh * 0.56);
+          const loY1 = box.y1 + Math.floor(bh * 0.78);
+
+          let topInk = 0, topArea = 0;
+          for (let y = box.y1; y <= topEndY; y++) {
+            for (let x = box.x1; x <= box.x2; x++) {
+              topArea++;
+              if (mask[y * w + x]) topInk++;
+            }
+          }
+
+          let botInk = 0, botArea = 0;
+          for (let y = botStartY; y <= box.y2; y++) {
+            for (let x = box.x1; x <= box.x2; x++) {
+              botArea++;
+              if (mask[y * w + x]) botInk++;
+            }
+          }
+
+          let upLeft = 0, upRight = 0;
+          for (let y = upY0; y <= upY1; y++) {
+            for (let x = box.x1; x <= box.x2; x++) {
+              if (mask[y * w + x]) {
+                if (x < midX) upLeft++;
+                else upRight++;
+              }
+            }
+          }
+
+          let loLeft = 0, loRight = 0;
+          for (let y = loY0; y <= loY1; y++) {
+            for (let x = box.x1; x <= box.x2; x++) {
+              if (mask[y * w + x]) {
+                if (x < midX) loLeft++;
+                else loRight++;
+              }
+            }
+          }
+
+          const hasTopBar = (topInk / Math.max(1, topArea)) >= 0.42;
+          const hasBotBar = (botInk / Math.max(1, botArea)) >= 0.42;
+          const isOpenUpperLeft = upRight >= Math.max(4, upLeft * 1.35);
+          const isOpenLowerRight = loLeft >= Math.max(4, loRight * 1.35);
+
+          if (hasTopBar && hasBotBar && isOpenUpperLeft && isOpenLowerRight) {
+            return '2';
+          }
+        }
+
+        return digitChar;
       }
 
-      /**
-       * Measures ink density in the upper-left-center zone of a glyph to separate
-       * ฆ (which has an upper-left head loop & horizontal neck) from ผ (empty upper center).
-       */
       function measureUpperLeftHeadDensity(mask, w, bx1, bx2, by1, by2) {
         const bw = bx2 - bx1 + 1;
         const bh = by2 - by1 + 1;
@@ -2750,8 +2815,8 @@
         if (ocrChar === 'จ' || ocrChar === 'ธ') {
           const holes = countEnclosedWhiteHoles(mask, w, box.x1, box.x2, box.y1, box.y2);
           const topOpenDepth = measureTopCenterOpenDepth(mask, w, box.x1, box.x2, box.y1, box.y2);
-          if (ocrChar === 'จ' && topOpenDepth >= 0.46 && holes === 0) return 'ธ';
-          if (ocrChar === 'ธ' && topOpenDepth <= 0.24) return 'จ';
+          if (ocrChar === 'จ' && topOpenDepth >= 0.48 && holes === 0) return 'ธ';
+          if (ocrChar === 'ธ' && topOpenDepth <= 0.12 && holes >= 1) return 'จ';
         }
 
         if (ocrChar === 'ผ' || ocrChar === 'ฆ') {
@@ -3221,6 +3286,27 @@
               const digitBoxes = extractCharBoxesInRow(binaryMask, binCanvas.width, band.y1, band.y2);
               for (const b of digitBoxes) detectedUnitBoxes.push({ ...b, kind: 'digit' });
 
+              // Pass A: Full-row line OCR (preserves multi-digit baseline context) + topology verification
+              const rowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 52);
+              await state.tesseractWorker.setParameters({
+                tessedit_pageseg_mode: '7',
+                tessedit_char_whitelist: DIGITS_ONLY_WHITELIST
+              });
+              const rLine = await state.tesseractWorker.recognize(rowCanvas);
+              let lineDigits = (rLine?.data?.text || '').replace(/[^0-9]/g, '').trim();
+              const lineConf = Number(rLine?.data?.confidence || 82);
+
+              if (lineDigits.length === digitBoxes.length && digitBoxes.length >= 1) {
+                lineDigits = Array.from(lineDigits)
+                  .map((ch, di) => verifySingleDigitWithTopology(ch, binaryMask, binCanvas.width, digitBoxes[di]))
+                  .join('');
+                rowPlateParts.push(lineDigits);
+                confSum += lineConf;
+                confCount++;
+                continue;
+              }
+
+              // Pass B: Per-digit isolated OCR + topology verification
               if (digitBoxes.length >= 1 && digitBoxes.length <= 4) {
                 let digitsStr = '';
                 for (const box of digitBoxes) {
@@ -3237,16 +3323,9 @@
                 }
               }
 
-              const rowCanvas = renderCleanRowCanvas(binCanvas, band.y1, band.y2, 0, binCanvas.width - 1, 50);
-              await state.tesseractWorker.setParameters({
-                tessedit_pageseg_mode: '7',
-                tessedit_char_whitelist: DIGITS_ONLY_WHITELIST
-              });
-              const r3 = await state.tesseractWorker.recognize(rowCanvas);
-              const rawDigits = (r3?.data?.text || '').replace(/[^0-9]/g, '').trim();
-              if (rawDigits) {
-                rowPlateParts.push(rawDigits);
-                confSum += Number(r3?.data?.confidence || 85);
+              if (lineDigits) {
+                rowPlateParts.push(lineDigits);
+                confSum += lineConf;
                 confCount++;
               }
             } else {
@@ -3282,7 +3361,6 @@
                 const rawLeftTxt = (leftRes?.data?.text || '').replace(/\s+/g, '').trim();
                 const leftChars = Array.from(rawLeftTxt);
 
-                // Disambiguate each prefix character against its segmented box (fixes ฆ vs ผ, ธ vs จ)
                 let leftTxt = rawLeftTxt;
                 if (leftChars.length === leftCharBoxes.length && leftChars.length >= 2) {
                   leftTxt = leftChars.map((ch, ci) =>
