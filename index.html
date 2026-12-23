@@ -1242,7 +1242,7 @@
         <form id="savePlateForm" style="display:grid; gap:7px;" novalidate>
           <div class="verify-grid">
             <div class="field-group">
-              <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ</label>
+              <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ (ตรวจสอบ/แก้ไข)</label>
               <input
                 type="text"
                 id="manualPlateInput"
@@ -1476,6 +1476,9 @@
         isAnalyzing: false,
         isSaving: false,
         isSyncingNow: false,
+        isFrameLocked: false,
+        pipelinePhase: 'IDLE',
+        autoUnlockTimerId: null,
         emptyCamFrames: 0,
         camHistory: [],
         activeObjectUrl: null,
@@ -1493,7 +1496,8 @@
       const scratch = {
         yoloCanvas: document.createElement('canvas'),
         rawCropCanvas: document.createElement('canvas'),
-        zoomFrameCanvas: document.createElement('canvas')
+        zoomFrameCanvas: document.createElement('canvas'),
+        lockedFrameCanvas: document.createElement('canvas')
       };
 
       const el = {
@@ -2037,8 +2041,8 @@
       async function detectPlateRegions(sourceEl, srcW, srcH, mode) {
         if (state.ortSession) {
           try {
-            // Higher confidence threshold in live camera mode (0.40) eliminates floor/background false positives
-            const yoloConf = mode === 'camera' ? 0.40 : 0.22;
+            // Balanced confidence threshold (0.28 in camera mode) so YOLOv8 best.onnx detects 3-row motorcycle plates at 3x zoom
+            const yoloConf = mode === 'camera' ? 0.28 : 0.22;
             const yoloBoxes = await withTimeout(
               runYoloOnnx(sourceEl, srcW, srcH, yoloConf),
               8000,
@@ -2733,8 +2737,8 @@
        * Unlike mean-blur, local max is NOT pulled down by thick black character strokes,
        * keeping bold Thai glyphs (ฆ, ฒ, 8, 0) solid and unbroken while removing shadows!
        */
-      function normalizeIlluminationMorphological(gray, w, h) {
-        const rad = Math.max(20, Math.round(Math.min(w, h) * 0.24));
+      function normalizeIlluminationMorphological(gray, w, h, morphScale = 0.24) {
+        const rad = Math.max(16, Math.round(Math.min(w, h) * morphScale));
         const horizMax = new Uint8Array(w * h);
 
         for (let y = 0; y < h; y++) {
@@ -2769,7 +2773,10 @@
         return out;
       }
 
-      function preprocessPlateCrop(rawCrop) {
+      function preprocessPlateCrop(rawCrop, opts = {}) {
+        const otsuScale = typeof opts.otsuScale === 'number' ? opts.otsuScale : 0.95;
+        const morphScale = typeof opts.morphScale === 'number' ? opts.morphScale : 0.24;
+
         const quadInfo = detectPlateQuadGeometry(rawCrop);
         const { rectCanvas, targetW, targetH, H } = warpQuadToRectifiedCanvas(
           rawCrop,
@@ -2794,7 +2801,7 @@
         const isRedPlate = (redDominantCount / rectTotal) > 0.28;
         const isYellowPlate = (yellowDominantCount / rectTotal) > 0.28;
 
-        const flatRectGray = normalizeIlluminationMorphological(rawGray, targetW, targetH);
+        const flatRectGray = normalizeIlluminationMorphological(rawGray, targetW, targetH, morphScale);
 
         const quietPad = 20;
         const w = targetW + quietPad * 2;
@@ -2829,7 +2836,7 @@
         const otsuT = computeOtsuThreshold(grayWarm);
         const binaryMask = new Uint8Array(total);
         for (let i = 0; i < total; i++) {
-          binaryMask[i] = grayWarm[i] < otsuT * 0.96 ? 1 : 0;
+          binaryMask[i] = grayWarm[i] < otsuT * otsuScale ? 1 : 0;
         }
 
         removePerimeterFramesOnly(binaryMask, w, h, quietPad);
@@ -2890,10 +2897,19 @@
       }
 
       /**
-       * Removes ONLY genuine plate frames, horizontal border bars, vertical edge bars,
-       * and tiny dust speckles — NEVER deletes tall character glyphs touching top/bottom margins.
+       * Border-Safe Frame Rim Stripper:
+       * Strips ONLY pixels located in the outer 5.5% border rim when a component is a plate frame
+       * or border bar. Never erases interior digits (such as '022' in '2กฮ 9022') even if they touch
+       * the plate's outer border!
        */
       function removePerimeterFramesOnly(mask, w, h, quietPad) {
+        const innerW = w - quietPad * 2;
+        const innerH = h - quietPad * 2;
+        const safeX0 = quietPad + Math.round(innerW * 0.055);
+        const safeX1 = w - quietPad - Math.round(innerW * 0.055);
+        const safeY0 = quietPad + Math.round(innerH * 0.055);
+        const safeY1 = h - quietPad - Math.round(innerH * 0.055);
+
         const visited = new Uint8Array(w * h);
         const stack = [];
         const comp = [];
@@ -2935,17 +2951,25 @@
 
             const bw = maxX - minX + 1;
             const bh = maxY - minY + 1;
-            const innerW = w - quietPad * 2;
-            const innerH = h - quietPad * 2;
 
             const isFullBoxFrame = bw > innerW * 0.65 && bh > innerH * 0.65;
             const isHorizontalBorderBar = bw > innerW * 0.55 && bh < innerH * 0.13;
             const isVerticalBorderBar = bh > innerH * 0.55 && bw < innerW * 0.07;
-            const isTinySpeckle = comp.length < 20;
+            const isTinySpeckle = comp.length < 18;
 
-            if (isFullBoxFrame || isHorizontalBorderBar || isVerticalBorderBar || isTinySpeckle) {
+            if (isTinySpeckle) {
               for (let k = 0; k < comp.length; k++) {
                 mask[comp[k]] = 0;
+              }
+            } else if (isFullBoxFrame || isHorizontalBorderBar || isVerticalBorderBar) {
+              for (let k = 0; k < comp.length; k++) {
+                const idx = comp[k];
+                const py = Math.floor(idx / w);
+                const px = idx - py * w;
+                const isOutsideSafeInterior = px < safeX0 || px > safeX1 || py < safeY0 || py > safeY1;
+                if (isOutsideSafeInterior) {
+                  mask[idx] = 0;
+                }
               }
             }
           }
@@ -3018,7 +3042,12 @@
 
         return merged.filter((b, idx) => {
           if (b.height < minAllowedH) return false;
+          // Filter out top THAILAND header sliver
           if (idx === 0 && b.y1 < h * 0.28 && b.height < maxBandH * 0.52 && merged.length >= 3) {
+            return false;
+          }
+          // Filter out tiny bottom tax-sticker sliver (e.g. '2570' under motorcycle plates)
+          if (idx === merged.length - 1 && b.y1 > h * 0.82 && b.height < maxBandH * 0.48 && merged.length >= 3) {
             return false;
           }
           return true;
@@ -4234,8 +4263,9 @@
                 let prefixStr = '';
                 for (let bi = 0; bi < prefixBoxes.length; bi++) {
                   const box = prefixBoxes[bi];
-                  const aspect = box.w / Math.max(1, box.h);
-                  const role = (prefixBoxes.length === 3 && bi === 0 && aspect < 0.48) ? 'prefix' : 'thai';
+                  // On 3-row motorcycle plates, 3-char top row is [1-9 digit + 2 Thai consonants] (or [Thai + 1-9 + Thai]),
+                  // and 2-char top row is [Thai + Thai]. Never force index 0 into Thai-only whitelist!
+                  const role = (prefixBoxes.length === 3 && bi <= 1) ? 'prefix' : 'thai';
                   const rChar = await recognizeSingleCharBox(binCanvas, binaryMask, box, role);
                   if (rChar.char) {
                     prefixStr += rChar.char;
@@ -4375,7 +4405,7 @@
           topRowCand.ocrConf >= 88
         );
 
-        // Always verify with full-plate Binary + Grayscale OCR in Photo mode or when confidence < 88%
+        // Always verify with full-plate Binary + Grayscale OCR in Photo mode, verification mode, or when confidence < 88%
         if (!isHighConfComplete) {
           await state.tesseractWorker.setParameters({
             tessedit_pageseg_mode: '6',
@@ -4410,7 +4440,7 @@
           }
         }
 
-        // Consensus boost when two independent OCR passes agree on the exact plate number
+        // Consensus count across independent OCR passes
         const plateFreq = new Map();
         for (const c of candidates) {
           if (c.parsed.valid) {
@@ -4418,7 +4448,9 @@
           }
         }
         for (const c of candidates) {
-          if (c.parsed.valid && (plateFreq.get(c.parsed.plate) || 0) >= 2) {
+          const cnt = c.parsed.valid ? (plateFreq.get(c.parsed.plate) || 1) : 0;
+          c.consensusCount = cnt;
+          if (cnt >= 2) {
             c.bonus += 28;
           }
         }
@@ -4429,63 +4461,170 @@
           return scoreB - scoreA;
         });
 
-        return candidates[0];
+        return {
+          ...candidates[0],
+          sharedProvince
+        };
       }
 
       /**
-       * Temporal consensus stabilizer for live camera mode:
-       * Prevents a single shaky frame from overwriting a consistently read valid plate.
+       * Independent verification pass directly on the rectified grayscale crop (derived from ภาพตัดป้าย)
+       * to check whether ภาพตัดป้าย and ภาพตัดตรง + สกัดตัวอักษร match before finalizing OCR.
        */
-      function stabilizeCameraReading(parsed, combinedConf) {
-        const now = Date.now();
-        state.camHistory = state.camHistory.filter((item) => now - item.ts < 4200);
-        if (parsed.valid) {
-          state.camHistory.push({
-            ts: now,
-            plate: parsed.plate,
-            province: parsed.province,
-            category: parsed.category,
-            badgeClass: parsed.badgeClass,
-            conf: combinedConf
+      async function runGrayscaleCropVerification(grayCanvas, isRedPlate, sharedProvince) {
+        await state.tesseractWorker.setParameters({
+          tessedit_pageseg_mode: '6',
+          tessedit_char_whitelist: ''
+        });
+        const grayRes = await state.tesseractWorker.recognize(grayCanvas);
+        const parsed = parseAndClassifyThaiPlate(grayRes?.data?.text || '', isRedPlate, sharedProvince);
+        return {
+          parsed,
+          ocrConf: Number(grayRes?.data?.confidence || 75)
+        };
+      }
+
+      /**
+       * Iterative Rectification & Consistency Verification Pipeline:
+       * 1. Generates ภาพตัดตรง + สกัดตัวอักษร from the locked ภาพตัดป้าย.
+       * 2. Verifies structural integrity and OCR agreement between ภาพตัดป้าย and ภาพตัดตรง + สกัดตัวอักษร.
+       * 3. If they do NOT match (ไม่ตรงกัน), re-analyzes ภาพตัดตรง + สกัดตัวอักษร on the SAME locked frame
+       *    with refined thresholding/morphology (up to 3 passes) WITHOUT capturing a new camera frame.
+       */
+      async function verifyRectifiedAndReadOcr(rawCrop, bestBox, isYoloConfirmed) {
+        const refinementProfiles = [
+          { otsuScale: 0.95, morphScale: 0.24, label: 'รอบที่ 1/3' },
+          { otsuScale: 0.86, morphScale: 0.18, label: 'รอบที่ 2/3' },
+          { otsuScale: 1.04, morphScale: 0.30, label: 'รอบที่ 3/3' }
+        ];
+
+        let bestAttempt = null;
+        let grayVerifyCache = null;
+
+        for (let attemptIdx = 0; attemptIdx < refinementProfiles.length; attemptIdx++) {
+          const profile = refinementProfiles[attemptIdx];
+          if (attemptIdx === 0) {
+            el.stageOverlayBadge.textContent = '2/3 ทำภาพตัดตรง + ตรวจสอบความตรงกัน...';
+          } else {
+            el.stageOverlayBadge.textContent = `ไม่ตรงกัน • วิเคราะห์ภาพตัดตรงซ้ำ (${profile.label})...`;
+          }
+
+          const prep = preprocessPlateCrop(rawCrop, {
+            otsuScale: profile.otsuScale,
+            morphScale: profile.morphScale
           });
-        }
-        if (state.camHistory.length < 2) {
-          return { parsed, conf: combinedConf };
-        }
 
-        const votes = new Map();
-        for (const h of state.camHistory) {
-          const entry = votes.get(h.plate) || { count: 0, maxConf: 0, best: h };
-          entry.count++;
-          if (h.conf > entry.maxConf) {
-            entry.maxConf = h.conf;
-            entry.best = h;
+          // Update "ภาพดัดตรง + สกัดตัวอักษร" canvas on each pass so user sees the live refinement
+          el.cropBinaryCanvas.width = prep.width;
+          el.cropBinaryCanvas.height = prep.height;
+          el.cropBinaryCanvas.getContext('2d').drawImage(prep.binCanvas, 0, 0);
+
+          const rows = segmentPlateTextRows(prep.binaryMask, prep.width, prep.height);
+          const hasValidStructure = validatePlateStructure(
+            prep.binaryMask,
+            prep.width,
+            prep.height,
+            prep.quietPad,
+            rows,
+            isYoloConfirmed
+          );
+
+          if (!hasValidStructure) {
+            continue;
           }
-          votes.set(h.plate, entry);
-        }
 
-        let winner = null;
-        for (const v of votes.values()) {
-          if (!winner || v.count > winner.count || (v.count === winner.count && v.maxConf > winner.maxConf)) {
-            winner = v;
+          const ocrRes = await withTimeout(
+            runEnsemblePlateOcr(prep.grayCanvas, prep.binCanvas, prep.binaryMask, prep.isRedPlate, true),
+            12000,
+            'OCR timeout'
+          );
+
+          if (!grayVerifyCache) {
+            grayVerifyCache = await withTimeout(
+              runGrayscaleCropVerification(prep.grayCanvas, prep.isRedPlate, ocrRes.sharedProvince),
+              8000,
+              'Gray verification timeout'
+            ).catch(() => ({ parsed: { valid: false, plate: '' }, ocrConf: 0 }));
+          }
+
+          const normBinaryPlate = ocrRes.parsed.valid ? ocrRes.parsed.plate.replace(/\s+/g, '') : '';
+          const normGrayPlate = grayVerifyCache.parsed.valid ? grayVerifyCache.parsed.plate.replace(/\s+/g, '') : '';
+
+          // Consistency condition (ตรงกัน):
+          // Either Binary Rectified OCR matches Grayscale Crop OCR, OR Binary Rectified OCR achieves
+          // multi-pass internal consensus (>=2 passes agree) with valid Thai plate grammar & high confidence.
+          const matchesGrayCrop = Boolean(normBinaryPlate && normGrayPlate && normBinaryPlate === normGrayPlate);
+          const matchesMultiPass = Boolean(
+            ocrRes.parsed.valid &&
+            (ocrRes.consensusCount >= 2 || ocrRes.ocrConf >= 85) &&
+            (ocrRes.parsed.province || ocrRes.sharedProvince || isYoloConfirmed)
+          );
+          const isConsistent = matchesGrayCrop || matchesMultiPass;
+
+          const score =
+            (isConsistent ? 2000 : 0) +
+            (matchesGrayCrop ? 600 : 0) +
+            (ocrRes.parsed.valid ? 1000 : 0) +
+            (ocrRes.parsed.score || 0) * 2 +
+            ocrRes.ocrConf +
+            (ocrRes.consensusCount || 0) * 25;
+
+          if (!bestAttempt || score > bestAttempt.score) {
+            bestAttempt = {
+              prep,
+              ocrRes,
+              isConsistent,
+              matchesGrayCrop,
+              attemptNumber: attemptIdx + 1,
+              score
+            };
+          }
+
+          if (isConsistent) {
+            break;
           }
         }
 
-        if (winner && winner.count >= 2 && winner.best.plate !== parsed.plate) {
-          return {
-            parsed: {
-              plate: winner.best.plate,
-              province: winner.best.province || parsed.province,
-              category: winner.best.category,
-              badgeClass: winner.best.badgeClass,
-              valid: true,
-              score: 100
-            },
-            conf: winner.maxConf
-          };
-        }
+        return bestAttempt;
+      }
 
-        return { parsed, conf: combinedConf };
+      /**
+       * Locks the current camera frame after a verified match so no new camera scan overwrites
+       * the screen while the operator reviews or saves the plate.
+       */
+      function lockCameraAfterVerifiedPlate(plateText) {
+        if (state.mode !== 'camera') return;
+        state.isFrameLocked = true;
+        state.pipelinePhase = 'LOCKED_VERIFIED';
+        el.btnCaptureNow.textContent = 'สแกนคันถัดไป';
+        el.btnCaptureNow.classList.remove('btn-secondary');
+        el.btnCaptureNow.classList.add('btn-primary');
+        el.stageOverlayBadge.textContent = `ตรงกันแล้ว • อ่านป้าย: ${plateText}`;
+      }
+
+      function unlockPipelineForNextScan(resumeImmediate = false) {
+        if (state.autoUnlockTimerId) {
+          clearTimeout(state.autoUnlockTimerId);
+          state.autoUnlockTimerId = null;
+        }
+        state.isFrameLocked = false;
+        state.pipelinePhase = state.cameraStream ? 'SCANNING' : 'IDLE';
+        state.emptyCamFrames = 0;
+        state.camHistory = [];
+
+        if (state.mode === 'camera') {
+          el.btnCaptureNow.textContent = 'จับภาพทันที';
+          el.btnCaptureNow.classList.remove('btn-primary');
+          el.btnCaptureNow.classList.add('btn-secondary');
+          if (state.cameraStream) {
+            el.stageOverlayBadge.textContent = 'กำลังค้นหาป้ายทะเบียน...';
+            const ctx = el.overlayCanvas.getContext('2d');
+            ctx.clearRect(0, 0, el.overlayCanvas.width, el.overlayCanvas.height);
+            if (resumeImmediate) {
+              analyzeFrame(el.cameraVideo, false);
+            }
+          }
+        }
       }
 
       function clearNoPlateDetectionUi() {
@@ -4510,6 +4649,9 @@
 
       async function analyzeFrame(rawSourceEl, isManualTrigger = false) {
         if (state.isAnalyzing) return;
+        // Never grab a new camera frame while a locked frame is being processed or verified!
+        if (state.mode === 'camera' && state.isFrameLocked && !isManualTrigger) return;
+
         const sourceEl = getZoomedAnalysisSource(rawSourceEl);
         const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width;
         const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height;
@@ -4517,16 +4659,22 @@
 
         state.isAnalyzing = true;
         const t0 = performance.now();
-        el.stageOverlayBadge.textContent = 'กำลังวิเคราะห์ป้าย...';
 
         if (isManualTrigger) {
+          state.isFrameLocked = false;
           state.camHistory = [];
           el.manualPlateInput.value = '';
           el.manualProvinceInput.value = '';
         }
 
         try {
-          const { boxes, detector, isYoloConfirmed } = await detectPlateRegions(sourceEl, srcW, srcH, state.mode);
+          // Freeze snapshot of the source frame so it cannot shift mid-pipeline
+          const lockedFrame = scratch.lockedFrameCanvas;
+          lockedFrame.width = srcW;
+          lockedFrame.height = srcH;
+          lockedFrame.getContext('2d').drawImage(sourceEl, 0, 0, srcW, srcH);
+
+          const { boxes, detector, isYoloConfirmed } = await detectPlateRegions(lockedFrame, srcW, srcH, state.mode);
 
           if (!boxes || boxes.length === 0) {
             state.emptyCamFrames++;
@@ -4534,62 +4682,67 @@
             return;
           }
 
+          // Step 1: Valid plate frame entered viewport -> Lock frame & save as "ภาพตัดป้าย"
+          if (state.mode === 'camera') {
+            state.isFrameLocked = true;
+            state.pipelinePhase = 'LOCKED_PROCESSING';
+          }
+          el.stageOverlayBadge.textContent = '1/3 ล็อกเฟรม • บันทึกภาพตัดป้ายแล้ว';
+
           const bestBox = boxes[0];
           const rawCrop = scratch.rawCropCanvas;
           rawCrop.width = bestBox.w;
           rawCrop.height = bestBox.h;
           rawCrop.getContext('2d').drawImage(
-            sourceEl,
+            lockedFrame,
             bestBox.x, bestBox.y, bestBox.w, bestBox.h,
             0, 0, bestBox.w, bestBox.h
           );
 
-          const prep = preprocessPlateCrop(rawCrop);
-          const { grayCanvas, binCanvas, binaryMask, width: pW, height: pH, quietPad, isRedPlate, quadInfo } = prep;
-
-          const rows = segmentPlateTextRows(binaryMask, pW, pH);
-          const hasValidPlateGeometry = validatePlateStructure(binaryMask, pW, pH, quietPad, rows, isYoloConfirmed);
-          if (!hasValidPlateGeometry) {
-            state.emptyCamFrames++;
-            clearNoPlateDetectionUi();
-            return;
-          }
+          // Immediately render "ภาพตัดป้าย" from the locked frame
+          el.cropRawCanvas.width = bestBox.w;
+          el.cropRawCanvas.height = bestBox.h;
+          el.cropRawCanvas.getContext('2d').drawImage(rawCrop, 0, 0);
 
           if (!state.tesseractWorker) {
+            state.isFrameLocked = false;
             showToast('ระบบ OCR กำลังเตรียมพร้อม กรุณารอสักครู่');
             return;
           }
 
-          const bestResult = await withTimeout(
-            runEnsemblePlateOcr(grayCanvas, binCanvas, binaryMask, isRedPlate, state.mode === 'photo' || isManualTrigger),
-            12000,
-            'OCR timeout'
-          );
-          let { parsed, ocrConf } = bestResult;
-          const { unitBoxes = [], provinceBoxes = [] } = bestResult;
+          // Step 2: Rectify + Extract Characters ("ภาพตัดตรง+สกัดตัวอักษร") & Iteratively Verify Match ("ตรวจสอบตรงกัน")
+          const verifiedResult = await verifyRectifiedAndReadOcr(rawCrop, bestBox, isYoloConfirmed);
 
-          // Strict anti-false-positive gate: reject non-plate background/floor clutter
-          if (!isYoloConfirmed && !parsed.valid && !parsed.province) {
+          if (!verifiedResult) {
+            state.isFrameLocked = false;
+            state.pipelinePhase = state.mode === 'camera' ? 'SCANNING' : 'IDLE';
             state.emptyCamFrames++;
             clearNoPlateDetectionUi();
             return;
           }
-          if (isYoloConfirmed && !parsed.valid && !parsed.province && bestBox.conf < 0.55) {
+
+          const { prep, ocrRes, isConsistent, attemptNumber } = verifiedResult;
+          const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = ocrRes;
+          const { quadInfo } = prep;
+
+          // If camera frame still did not achieve a valid match after all 3 rectification retries, unlock & scan next frame
+          if (state.mode === 'camera' && !isManualTrigger && (!parsed.valid || !isConsistent)) {
+            state.isFrameLocked = false;
+            state.pipelinePhase = 'SCANNING';
+            state.emptyCamFrames++;
+            el.stageOverlayBadge.textContent = 'ไม่ตรงกัน • กำลังจับภาพเฟรมใหม่...';
+            return;
+          }
+
+          // Strict anti-false-positive gate in Photo mode
+          if (!isYoloConfirmed && !parsed.valid && !parsed.province) {
+            state.isFrameLocked = false;
             state.emptyCamFrames++;
             clearNoPlateDetectionUi();
             return;
           }
 
           state.emptyCamFrames = 0;
-
-          // Render "ภาพตัดป้าย" and "ภาพดัดตรง + สกัดตัวอักษร"
-          el.cropRawCanvas.width = bestBox.w;
-          el.cropRawCanvas.height = bestBox.h;
-          el.cropRawCanvas.getContext('2d').drawImage(rawCrop, 0, 0);
-
-          el.cropBinaryCanvas.width = pW;
-          el.cropBinaryCanvas.height = pH;
-          el.cropBinaryCanvas.getContext('2d').drawImage(binCanvas, 0, 0);
 
           const plateQuads = [
             {
@@ -4619,28 +4772,26 @@
           };
           drawBoundingPolygons(srcW, srcH, boxes, plateQuads, mappedCharPolys, mappedProvPolys);
 
-          let combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.30 + ocrConf * 0.70) * 10) / 10);
-
-          if (state.mode === 'camera' && !isManualTrigger) {
-            const stable = stabilizeCameraReading(parsed, combinedConf);
-            parsed = stable.parsed;
-            combinedConf = stable.conf;
-          }
-
+          const combinedConf = Math.min(99.5, Math.round((bestBox.conf * 100 * 0.30 + ocrConf * 0.70) * 10) / 10);
           const elapsed = Math.round(performance.now() - t0);
 
-          // Set Green Status Border across ภาพตัดป้าย, ภาพดัดตรง + สกัดตัวอักษร, and ผลการอ่านป้าย
+          // Step 3: Verified Match -> Output Final OCR Reading & Light up Green Status Borders
           setDetectionVisualStatus(parsed.valid ? 'green' : 'amber', parsed.badgeClass || '');
 
           el.detectedPlateText.textContent = parsed.plate;
           el.detectedProvinceText.textContent = `จังหวัด: ${parsed.province || 'ไม่ระบุ'}`;
           el.detectedPlateType.textContent = parsed.category;
           el.metaConfidence.textContent = `ความมั่นใจ: ${combinedConf}%`;
-          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector}${quadInfo.isSkewed ? ` (เอียง ${quadInfo.tiltDeg}°)` : ''}`;
+          el.metaDetector.textContent = `ตัวตรวจจับ: ${detector} • ตรวจตรงกัน (${attemptNumber} รอบ)`;
           el.metaLatency.textContent = `เวลา: ${elapsed} ms`;
-          el.stageOverlayBadge.textContent = parsed.valid ? `พบป้าย: ${parsed.plate}` : 'ตรวจสอบความถูกต้อง';
 
           if (parsed.valid) {
+            if (state.mode === 'camera') {
+              lockCameraAfterVerifiedPlate(parsed.plate);
+            } else {
+              el.stageOverlayBadge.textContent = `ตรงกันแล้ว • อ่านป้าย: ${parsed.plate}`;
+            }
+
             if (document.activeElement !== el.manualPlateInput) {
               el.manualPlateInput.value = parsed.plate;
             }
@@ -4663,12 +4814,21 @@
                 state.recentAutoSaved.set(parsed.plate, Date.now());
                 await recordPlateEntry(parsed.plate, parsed.province, parsed.category, combinedConf, 'กล้องสด (อัตโนมัติ)');
               }
+              // Hold verified green display briefly, then automatically unlock for the next vehicle
+              state.autoUnlockTimerId = setTimeout(() => {
+                unlockPipelineForNextScan(false);
+              }, 2400);
             }
-          } else if (parsed.province && document.activeElement !== el.manualProvinceInput) {
-            el.manualProvinceInput.value = parsed.province;
+          } else {
+            state.isFrameLocked = false;
+            el.stageOverlayBadge.textContent = 'ตรวจสอบความถูกต้อง';
+            if (parsed.province && document.activeElement !== el.manualProvinceInput) {
+              el.manualProvinceInput.value = parsed.province;
+            }
           }
         } catch (err) {
           console.error('Frame analysis error:', err);
+          state.isFrameLocked = false;
           el.stageOverlayBadge.textContent = 'เกิดข้อผิดพลาดในการวิเคราะห์';
         } finally {
           state.isAnalyzing = false;
@@ -4831,6 +4991,8 @@
           state.cameraStream = stream;
           state.emptyCamFrames = 0;
           state.camHistory = [];
+          state.isFrameLocked = false;
+          state.pipelinePhase = 'SCANNING';
           el.cameraVideo.srcObject = stream;
           await el.cameraVideo.play();
 
@@ -4863,14 +5025,17 @@
           el.previewImg.hidden = true;
           el.stagePlaceholder.hidden = true;
           el.btnToggleCamera.textContent = 'ปิดกล้อง';
+          el.btnCaptureNow.textContent = 'จับภาพทันที';
+          el.btnCaptureNow.classList.remove('btn-primary');
+          el.btnCaptureNow.classList.add('btn-secondary');
           el.btnCaptureNow.disabled = false;
           el.stageOverlayBadge.textContent = 'กำลังค้นหาป้ายทะเบียน...';
 
           state.scanTimerId = setInterval(() => {
-            if (state.cameraStream && !document.hidden) {
+            if (state.cameraStream && !document.hidden && !state.isFrameLocked && !state.isAnalyzing) {
               analyzeFrame(el.cameraVideo, false);
             }
-          }, 800);
+          }, 650);
         } catch (err) {
           console.error('Camera start failed:', err);
           showToast('ไม่สามารถเปิดกล้องได้ โปรดตรวจสอบสิทธิ์การใช้กล้อง');
@@ -4898,6 +5063,12 @@
           clearInterval(state.scanTimerId);
           state.scanTimerId = null;
         }
+        if (state.autoUnlockTimerId) {
+          clearTimeout(state.autoUnlockTimerId);
+          state.autoUnlockTimerId = null;
+        }
+        state.isFrameLocked = false;
+        state.pipelinePhase = 'IDLE';
         state.torchOn = false;
         el.btnToggleTorch.classList.remove('btn-torch-on');
         el.btnToggleTorch.disabled = true;
@@ -4913,6 +5084,9 @@
         el.cameraVideo.srcObject = null;
         el.cameraVideo.hidden = true;
         el.btnToggleCamera.textContent = 'เปิดกล้องสแกน';
+        el.btnCaptureNow.textContent = 'จับภาพทันที';
+        el.btnCaptureNow.classList.remove('btn-primary');
+        el.btnCaptureNow.classList.add('btn-secondary');
         el.btnCaptureNow.disabled = true;
         if (state.mode === 'camera') {
           el.stagePlaceholder.hidden = false;
@@ -5013,6 +5187,11 @@
           triggerHaptic(35);
           showToast(`บันทึกทะเบียน ${plate}${province ? ' (' + province + ')' : ''} เรียบร้อย`);
           flushSyncQueue();
+
+          // Unlock frame pipeline automatically after saving so the next vehicle can be scanned
+          if (state.mode === 'camera' && state.isFrameLocked && state.settings.autoSave !== 'auto') {
+            setTimeout(() => unlockPipelineForNextScan(false), 600);
+          }
         } finally {
           state.isSaving = false;
           el.btnSavePlate.disabled = false;
@@ -5290,7 +5469,12 @@
         el.btnToggleCamera.addEventListener('click', toggleCamera);
         el.btnToggleTorch.addEventListener('click', toggleTorch);
         el.btnCaptureNow.addEventListener('click', () => {
-          if (state.cameraStream) analyzeFrame(el.cameraVideo, true);
+          if (!state.cameraStream) return;
+          if (state.isFrameLocked) {
+            unlockPipelineForNextScan(true);
+          } else {
+            analyzeFrame(el.cameraVideo, true);
+          }
         });
 
         // Camera Lens Zoom Controls (Preset Buttons + Range Slider + Pinch Gesture)
