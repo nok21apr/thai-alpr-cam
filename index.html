@@ -5730,7 +5730,7 @@
       }
 
       async function drainSyncQueue() {
-        if (!GAS_WEB_APP_URL || state.syncQueue.length === 0 || !navigator.onLine) {
+        if (!GAS_WEB_APP_URL || !auth() || state.syncQueue.length === 0 || !navigator.onLine) {
           return;
         }
 
@@ -5772,7 +5772,7 @@
       }
 
       async function pullLatestFromSheets(silent = false) {
-        if (!GAS_WEB_APP_URL || state.isSyncingNow || !navigator.onLine) {
+        if (!GAS_WEB_APP_URL || !auth() || state.isSyncingNow || !navigator.onLine) {
           return;
         }
         state.isSyncingNow = true;
