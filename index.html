@@ -2430,6 +2430,9 @@
               return { boxes: yoloBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             }
             // รอบสอง: ย่อภาพครึ่งหนึ่งบนพื้นเทา ช่วยจับป้ายที่อยู่ใกล้จนใหญ่เต็มภาพ
+            if (mode === 'camera' && state.emptyCamFrames % 3 !== 2) {
+              return { boxes: [], detector: state.ortModelSource, isYoloConfirmed: false };
+            }
             const small = document.createElement('canvas');
             small.width = srcW; small.height = srcH;
             const sctx = small.getContext('2d');
@@ -5043,8 +5046,8 @@
         let bestAttempt = null;
         let grayVerifyCache = null;
 
-        for (let attemptIdx = 0; attemptIdx < refinementProfiles.length; attemptIdx++) {
-          const profile = refinementProfiles[attemptIdx];
+        for (let attemptIdx = 0; attemptIdx < (state.mode === 'camera' ? 1 : refinementProfiles.length); attemptIdx++) {
+          const profile = refinementProfiles[state.mode === 'camera' ? state.emptyCamFrames % 3 : attemptIdx];
           if (attemptIdx === 0) {
             el.stageOverlayBadge.textContent = '2/3 ทำภาพตัดตรง + ตรวจสอบความตรงกัน...';
           } else {
@@ -5076,7 +5079,7 @@
           }
 
           const ocrRes = await withTimeout(
-            runEnsemblePlateOcr(prep.grayCanvas, prep.binCanvas, prep.binaryMask, prep.isRedPlate, true),
+            runEnsemblePlateOcr(prep.grayCanvas, prep.binCanvas, prep.binaryMask, prep.isRedPlate, state.mode !== 'camera'),
             12000,
             'OCR timeout'
           );
@@ -5170,10 +5173,57 @@
         }
       }
 
+      // กรอบเล็งและคำแนะนำการถือกล้อง
+      function drawAim(srcW, srcH, box, reading) {
+        if (state.mode !== 'camera' || !srcW || !srcH) return;
+        const c = el.overlayCanvas;
+        const r = c.parentElement.getBoundingClientRect();
+        c.width = Math.max(1, Math.round(r.width));
+        c.height = Math.max(1, Math.round(r.height));
+        const g = c.getContext('2d');
+        const s = Math.min(c.width / srcW, c.height / srcH);
+        const ox = (c.width - srcW * s) / 2;
+        const oy = (c.height - srcH * s) / 2;
+        const gw = Math.min(srcW * s * 0.6, srcH * s * 0.78);
+        const gh = gw / 1.3;
+        let hint = 'เล็งป้ายให้อยู่ในกรอบ';
+        let color = '#ffffff';
+        if (box) {
+          const dx = (box.x + box.w / 2) / srcW - 0.5;
+          const dy = (box.y + box.h / 2) / srcH - 0.5;
+          const size = Math.max(box.w / srcW, box.h / srcH);
+          color = reading ? '#22c55e' : '#facc15';
+          if (reading) hint = 'จับภาพแล้ว ขยับกล้องได้ กำลังอ่าน';
+          else if (size > 0.85) hint = 'ถอยออกอีกนิด';
+          else if (Math.abs(dx) > 0.15) hint = dx < 0 ? '◀ เลื่อนกล้องไปซ้าย' : 'เลื่อนกล้องไปขวา ▶';
+          else if (Math.abs(dy) > 0.15) hint = dy < 0 ? '▲ เลื่อนกล้องขึ้น' : '▼ เลื่อนกล้องลง';
+          else if (size < 0.25) hint = 'เข้าใกล้ หรือซูมเพิ่ม';
+          else hint = 'ตำแหน่งดีแล้ว ถือนิ่ง ๆ';
+        }
+        g.lineWidth = 3;
+        g.setLineDash([10, 8]);
+        g.strokeStyle = 'rgba(255,255,255,.7)';
+        g.strokeRect((c.width - gw) / 2, (c.height - gh) / 2, gw, gh);
+        g.setLineDash([]);
+        if (box) {
+          g.lineWidth = 4;
+          g.strokeStyle = color;
+          g.strokeRect(ox + box.x * s, oy + box.y * s, box.w * s, box.h * s);
+        }
+        g.font = 'bold 16px sans-serif';
+        g.textAlign = 'center';
+        const tw = g.measureText(hint).width + 20;
+        const ty = Math.min(c.height - 34, (c.height + gh) / 2 + 8);
+        g.fillStyle = 'rgba(0,0,0,.7)';
+        g.fillRect((c.width - tw) / 2, ty, tw, 28);
+        g.fillStyle = color;
+        g.fillText(hint, c.width / 2, ty + 20);
+      }
       function clearNoPlateDetectionUi() {
         state.lastRenderGeometry = null;
         const ctx = el.overlayCanvas.getContext('2d');
         ctx.clearRect(0, 0, el.overlayCanvas.width, el.overlayCanvas.height);
+        if (state.mode === 'camera' && state.cameraStream) drawAim(el.cameraVideo.videoWidth, el.cameraVideo.videoHeight, null, false);
         el.stageOverlayBadge.textContent = state.mode === 'camera' ? 'กำลังค้นหาป้ายทะเบียน...' : 'ไม่พบป้ายทะเบียนในภาพ';
 
         if (state.mode === 'photo' || (state.mode === 'camera' && state.emptyCamFrames >= 3)) {
@@ -5233,6 +5283,7 @@
           el.stageOverlayBadge.textContent = '1/3 ล็อกเฟรม • บันทึกภาพตัดป้ายแล้ว';
 
           const bestBox = boxes[0];
+          drawAim(srcW, srcH, bestBox, true);
           const rawCrop = scratch.rawCropCanvas;
           rawCrop.width = bestBox.w;
           rawCrop.height = bestBox.h;
@@ -5261,10 +5312,11 @@
             state.pipelinePhase = state.mode === 'camera' ? 'SCANNING' : 'IDLE';
             state.emptyCamFrames++;
             clearNoPlateDetectionUi();
+            drawAim(srcW, srcH, bestBox, false);
             return;
           }
 
-          const { prep, isConsistent, attemptNumber } = verifiedResult;
+          let { prep, isConsistent, attemptNumber } = verifiedResult;
           const ocrRes = applyTemplates(verifiedResult.ocrRes, prep.binaryMask, prep.width, prep.height);
           const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = ocrRes;
           const { quadInfo } = prep;
@@ -5297,7 +5349,16 @@
           }
 
           // If camera frame still did not achieve a valid match after all 3 rectification retries, unlock & scan next frame
+          // อ่านได้ตรงกัน 2 เฟรมภายใน 8 วินาที ถือว่ายืนยันแล้ว
+          if (state.mode === 'camera' && parsed.valid) {
+            const key = parsed.plate.replace(/\s+/g, '');
+            const now = Date.now();
+            state.camReads = (state.camReads || []).filter((h) => now - h.t < 8000);
+            if (state.camReads.some((h) => h.key === key)) isConsistent = true;
+            state.camReads.push({ key, t: now });
+          }
           if (state.mode === 'camera' && !isManualTrigger && (!parsed.valid || !isConsistent)) {
+            drawAim(srcW, srcH, bestBox, false);
             state.isFrameLocked = false;
             state.pipelinePhase = 'SCANNING';
             state.emptyCamFrames++;
@@ -5599,7 +5660,7 @@
             if (state.cameraStream && !document.hidden && !state.isFrameLocked && !state.isAnalyzing) {
               analyzeFrame(el.cameraVideo, false);
             }
-          }, 650);
+          }, 250);
         } catch (err) {
           console.error('Camera start failed:', err);
           showToast('ไม่สามารถเปิดกล้องได้ โปรดตรวจสอบสิทธิ์การใช้กล้อง');
