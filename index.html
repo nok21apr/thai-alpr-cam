@@ -1242,12 +1242,12 @@
         <form id="savePlateForm" style="display:grid; gap:7px;" novalidate>
           <div class="verify-grid">
             <div class="field-group">
-              <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ (ตรวจสอบ/แก้ไข)</label>
+              <label class="field-label" for="manualPlateInput">เลขทะเบียนรถ</label>
               <input
                 type="text"
                 id="manualPlateInput"
                 class="text-input"
-                placeholder="เช่น สยท 222, 32-0394, ฆษ 8822"
+                placeholder="เช่น จง 019"
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
@@ -1261,7 +1261,7 @@
                 id="manualProvinceInput"
                 class="text-input"
                 list="thaiProvincesList"
-                placeholder="เช่น กรุงเทพมหานคร, ปัตตานี"
+                placeholder="เช่น ชลบุรี"
                 autocomplete="off"
                 maxlength="40"
               />
@@ -2047,7 +2047,262 @@
       /* ========================================================================
          7. YOLOv8 ONNX INFERENCE + STRICT PLATE CONTOUR FALLBACK
          ======================================================================== */
+      // ---------- เดาจังหวัด: จำนวนตัว + ตำแหน่งสระบน/ล่าง จากซ้ายไปขวา ----------
+      function nameSignature(name) {
+        const out = [];
+        for (const c of name) {
+          if ('ัิีึื็่้๊๋์ํ'.includes(c)) { if (out.length) out[out.length - 1][0] = 1; }
+          else if ('ฺุู'.includes(c)) { if (out.length) out[out.length - 1][1] = 1; }
+          else if (c !== ' ') out.push(['ำปฝฟฬชซศสโใไ'.includes(c) ? 1 : 0, 0]);
+        }
+        return out;
+      }
+      function imageSignature(mask, w, h) {
+        const seen = new Uint8Array(w * h), comps = [];
+        for (let s = 0; s < w * h; s++) {
+          if (!mask[s] || seen[s]) continue;
+          seen[s] = 1;
+          const stack = [s];
+          let n = 0, x1 = w, x2 = 0, y1 = h, y2 = 0;
+          while (stack.length) {
+            const p = stack.pop(), x = p % w, y = (p - x) / w;
+            n++;
+            x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+            for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+              if (q >= 0 && q < w * h && mask[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
+            }
+          }
+          if (n > 8 && x2 - x1 < w * 0.25) comps.push({ x1, x2, y1, y2, h: y2 - y1 + 1 });
+        }
+        const mid = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+        const big = Math.max(0, ...comps.map((c) => c.h));
+        const nums = comps.filter((c) => c.h > big * 0.65);
+        if (!nums.length) return [];
+        const top = Math.min(...nums.map((c) => c.y1));
+        const bottom = mid(nums.filter((c) => c.y1 < top + big / 2).map((c) => c.y2));
+        const lower = Math.min(h, ...nums.filter((c) => c.y1 > bottom).map((c) => c.y1));
+        const zone = comps.filter((c) => (c.y1 + c.y2) / 2 > bottom && (c.y1 + c.y2) / 2 < lower);
+        const tall = Math.max(0, ...zone.map((c) => c.h));
+        const main = zone.filter((c) => c.h >= tall * 0.6);
+        if (main.length < 2) return [];
+        const mt = mid(main.map((c) => c.y1)), mb = mid(main.map((c) => c.y2)), mh = mb - mt + 1;
+        const slots = [], marks = [];
+        for (const c of zone.sort((p, q) => p.x1 - q.x1)) {
+          if (c.y2 < mt + mh * 0.25) marks.push([c, 0]);
+          else if (c.y1 > mb - mh * 0.25) { if (c.y1 < mb + mh * 0.8) marks.push([c, 1]); }
+          else if (c.h >= mh * 0.25) {
+            const last = slots[slots.length - 1];
+            const up = c.y1 < mt - mh * 0.15 ? 1 : 0;
+            if (last && c.x1 < last.x2 - (c.x2 - c.x1) * 0.4) { last.x2 = Math.max(last.x2, c.x2); last.f[0] |= up; }
+            else slots.push({ x1: c.x1, x2: c.x2, f: [up, 0] });
+          }
+        }
+        let best = [], run = [];
+        for (const s of slots) {
+          if (run.length && s.x1 - run[run.length - 1].x2 > mh * 0.9) run = [];
+          run.push(s);
+          if (run.length > best.length) best = run.slice();
+        }
+        for (const [c, side] of marks) {
+          const cx = (c.x1 + c.x2) / 2;
+          const s = best.find((t) => cx >= t.x1 - 2 && cx <= t.x2 + mh * 0.2);
+          if (s) s.f[side] = 1;
+        }
+        return best.map((s) => s.f);
+      }
+      function signatureCost(a, b) {
+        let prev = b.map((_, j) => j * 2 + 2);
+        prev.unshift(0);
+        for (let i = 1; i <= a.length; i++) {
+          const cur = [i * 2];
+          for (let j = 1; j <= b.length; j++) {
+            const sub = (a[i - 1][0] !== b[j - 1][0] ? 1 : 0) + (a[i - 1][1] !== b[j - 1][1] ? 0.7 : 0);
+            cur[j] = Math.min(prev[j - 1] + sub, prev[j] + 2, cur[j - 1] + 2);
+          }
+          prev = cur;
+        }
+        return prev[b.length];
+      }
+      function rankProvinces(sig, text) {
+        const history = {};
+        state.logs.forEach((l) => { history[l.province] = (history[l.province] || 0) + 1; });
+        const letters = String(text).replace(/[^ก-ฮ]/g, '');
+        return THAI_PROVINCES.map((p) => {
+          let score = sig.length >= 3 ? -signatureCost(sig, nameSignature(p)) : 0;
+          const base = p.replace(/[^ก-ฮ]/g, '');
+          if (letters.length >= 2) score += 4 * (1 - levenshtein(letters, base) / Math.max(letters.length, base.length));
+          return [p, score + Math.log1p(history[p] || 0) * 0.8];
+        }).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      }
+      function showProvinceChoices(list) {
+        let box = document.getElementById('provChoices');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'provChoices';
+          box.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:8px';
+          el.savePlateForm.append(box);
+        }
+        box.replaceChildren(...list.map((p) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-secondary';
+          b.textContent = p;
+          b.onclick = () => { el.manualProvinceInput.value = p; };
+          return b;
+        }));
+      }
+      // ---------- หมุนภาพตามแนวตัวอักษร เมื่อหาขอบป้ายไม่ได้ ----------
+      function straightenByText(source) {
+        const W = 200, H = Math.max(40, Math.round(source.height * W / source.width));
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(source, 0, 0, W, H);
+        const d = g.getImageData(0, 0, W, H).data, pts = [];
+        for (let y = Math.round(H * 0.1); y < H * 0.9; y++) {
+          for (let x = 20; x < 180; x++) {
+            if (Math.abs(d[(y * W + x) * 4 + 1] - d[((y + 1) * W + x) * 4 + 1]) > 35) pts.push([x, y]);
+          }
+        }
+        let angle = 0, top = 0, flat = 0;
+        for (let a = -15; a <= 15; a++) {
+          const t = Math.tan(a * Math.PI / 180), bins = {};
+          pts.forEach(([x, y]) => { const r = Math.round(y - (x - W / 2) * t); bins[r] = (bins[r] || 0) + 1; });
+          const s = Object.values(bins).reduce((sum, v) => sum + v * v, 0);
+          if (a === 0) flat = s;
+          if (s > top) { top = s; angle = a; }
+        }
+        if (Math.abs(angle) < 3 || top < flat * 1.15) return { canvas: source, angle: 0 };
+        const out = document.createElement('canvas');
+        out.width = source.width; out.height = source.height;
+        const o = out.getContext('2d', { willReadFrequently: true });
+        o.fillStyle = '#888';
+        o.fillRect(0, 0, out.width, out.height);
+        o.translate(out.width / 2, out.height / 2);
+        o.rotate(-angle * Math.PI / 180);
+        o.drawImage(source, -out.width / 2, -out.height / 2);
+        return { canvas: out, angle };
+      }
+      // ---------- เก็บภาพป้าย (สี + ขาวดำ) ไว้ในเครื่อง ----------
+      function snapshot(source) {
+        const c = document.createElement('canvas');
+        c.width = Math.min(320, source.width);
+        c.height = Math.round(source.height * c.width / source.width);
+        c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.7);
+      }
+      function maskSnapshot(mask, w, h) {
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d'), img = ctx.createImageData(w, h);
+        for (let i = 0; i < w * h; i++) img.data.fill(mask[i] ? 0 : 255, i * 4, i * 4 + 3), img.data[i * 4 + 3] = 255;
+        ctx.putImageData(img, 0, 0);
+        return snapshot(c);
+      }
+      // ---------- ยืนยันตัวตนและส่งออก (ตรวจรหัสที่เซิร์ฟเวอร์) ----------
+      function auth() {
+        try { return JSON.parse(sessionStorage.getItem('alpr_auth')); } catch { return null; }
+      }
+      async function api(payload) {
+        const resp = await fetch(GAS_WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+        return resp.json();
+      }
+      function showUserName() {
+        let field = document.getElementById('userNameInput');
+        const anchor = document.querySelector('input[id*="heckpoint"], select[id*="heckpoint"]');
+        if (!field && anchor) {
+          const wrap = document.createElement('div');
+          wrap.innerHTML = '<label class="field-label">ชื่อผู้ใช้งาน</label><input id="userNameInput" class="text-input" readonly><button type="button" class="btn btn-secondary">ออกจากระบบ</button>';
+          (anchor.closest('form') || anchor.parentElement).prepend(wrap);
+          wrap.querySelector('button').onclick = () => {
+            sessionStorage.removeItem('alpr_auth');
+            state.logs = state.logs.filter((l) => !l.synced);
+            saveJson(STORAGE_KEYS.LOGS, state.logs);
+            location.reload();
+          };
+          field = wrap.querySelector('input');
+        }
+        if (field) field.value = auth()?.name || '';
+      }
+      function showLogin() {
+        sessionStorage.removeItem('alpr_auth');
+        if (document.getElementById('loginGate')) return;
+        const gate = document.createElement('dialog');
+        gate.id = 'loginGate';
+        gate.style.cssText = 'width:100vw;height:100vh;max-width:none;max-height:none;border:0;margin:0;background:#0f1417;color:#fff;padding:24px';
+        gate.innerHTML = '<form style="display:flex;flex-direction:column;gap:12px;max-width:320px;margin:15vh auto"><h2>เข้าสู่ระบบ</h2><input type="password" class="text-input" placeholder="รหัสผ่าน" required><button class="btn btn-primary" type="submit">เข้าใช้งาน</button><p role="alert"></p></form>';
+        gate.addEventListener('cancel', (e) => e.preventDefault());
+        gate.addEventListener('close', () => { if (!auth()) gate.showModal(); });
+        const [input, button, message] = ['input', 'button', 'p'].map((q) => gate.querySelector(q));
+        gate.querySelector('form').onsubmit = async (e) => {
+          e.preventDefault();
+          button.disabled = true;
+          message.textContent = 'กำลังตรวจสอบ…';
+          try {
+            const res = await api({ action: 'login', password: input.value });
+            if (!res.ok) throw new Error(res.error);
+            sessionStorage.setItem('alpr_auth', JSON.stringify({ token: res.token, name: res.name }));
+            gate.close();
+            gate.remove();
+            showUserName();
+            await flushSyncQueue();
+            pullLatestFromSheets(true);
+          } catch (err) {
+            message.textContent = err.message || 'เชื่อมต่อไม่ได้';
+            button.disabled = false;
+          }
+        };
+        document.body.append(gate);
+        gate.showModal();
+      }
+      function askPassword(title, withDates) {
+        return new Promise((resolve) => {
+          const box = document.createElement('dialog');
+          const dates = withDates ? '<p>จาก <input type="date" class="text-input" required> ถึง <input type="date" class="text-input" required></p>' : '';
+          box.innerHTML = `<form method="dialog"><p></p>${dates}<input type="password" class="text-input"><p><button class="btn btn-primary" value="ok">ตกลง</button> <button class="btn btn-secondary" value="no" formnovalidate>ยกเลิก</button></p></form>`;
+          box.querySelector('p').textContent = title;
+          const days = box.querySelectorAll('input[type="date"]');
+          days.forEach((d) => { d.value = new Date().toLocaleDateString('en-CA'); });
+          box.onclose = () => {
+            resolve(box.returnValue === 'ok' ? { adminPin: box.querySelector('input[type="password"]').value, from: days[0]?.value, to: days[1]?.value } : null);
+            box.remove();
+          };
+          document.body.append(box);
+          box.showModal();
+        });
+      }
+      async function exportData(kind) {
+        const form = await askPassword('รหัสผ่าน Admin สำหรับส่งออก', kind === 'report');
+        if (!form?.adminPin) return;
+        try {
+          const res = await api({ action: 'export', ...form, token: auth()?.token, images: kind === 'report' });
+          if (res.code === 'auth') return showLogin();
+          if (!res.ok) return showToast(res.error);
+          const keys = ['timestamp', 'plate', 'province', 'category', 'confidence', 'checkpoint', 'source', 'user', 'id'];
+          let text;
+          if (kind === 'csv') {
+            const cell = (v) => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+            text = '\uFEFF' + [keys, ...res.records.map((r) => keys.map((k) => r[k]))].map((row) => row.map(cell).join(',')).join('\r\n');
+          } else {
+            const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+            const img = (src) => (String(src || '').startsWith('data:image/') ? `<img src="${esc(src)}">` : '—');
+            const rows = res.records.map((r) => `<tr><td>${esc(new Date(r.timestamp).toLocaleString('th-TH'))}</td><td>${esc(r.plate)}<br>${esc(r.province)}</td><td>${esc(r.checkpoint)}<br>${esc(r.user)}</td><td>${img(r.color)}</td><td>${img(r.bw)}</td></tr>`);
+            text = `<meta charset="utf-8"><title>รายงาน ALPR</title><style>td,th{border:1px solid #999;padding:6px}table{border-collapse:collapse;font-family:sans-serif}img{max-width:240px}</style><h2>รายงานการตรวจป้ายทะเบียน</h2><p>ส่งออกโดย ${esc(auth()?.name)} • วันที่ ${esc(form.from)} ถึง ${esc(form.to)} • ${res.records.length} รายการ</p><table><tr><th>เวลา</th><th>ทะเบียน</th><th>จุดตรวจ / ผู้บันทึก</th><th>ภาพสี</th><th>ขาวดำ</th></tr>${rows.join('')}</table>`;
+          }
+          const url = URL.createObjectURL(new Blob([text], { type: kind === 'csv' ? 'text/csv' : 'text/html' }));
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = kind === 'csv' ? 'alpr-logs.csv' : 'alpr-report.html';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        } catch {
+          showToast('ส่งออกไม่สำเร็จ โปรดตรวจอินเทอร์เน็ต');
+        }
+      }
+
       function resetScanView() {
+        state.lastImages = null;
+        showProvinceChoices([]);
         state.camHistory = [];
         state.lastDetection = null;
         state.lastGlyphs = null;
@@ -2865,8 +3120,14 @@
         const morphScale = typeof opts.morphScale === 'number' ? opts.morphScale : 0.24;
 
         const quadInfo = detectPlateQuadGeometry(rawCrop);
+        let source = rawCrop;
+        if (!quadInfo.needsPixelWarp) {
+          const turned = straightenByText(rawCrop);
+          source = turned.canvas;
+          quadInfo.rotatedDeg = turned.angle;
+        }
         const { rectCanvas, targetW, targetH, H } = warpQuadToRectifiedCanvas(
-          rawCrop,
+          source,
           quadInfo.corners,
           quadInfo.needsPixelWarp
         );
@@ -4947,6 +5208,7 @@
           const { parsed, ocrConf, unitBoxes = [], provinceBoxes = [] } = ocrRes;
           const { quadInfo } = prep;
           let provinceGuessed = false;
+          let provText = '';
           // อ่านจังหวัดซ้ำเฉพาะแถบล่างของป้าย (ขยาย 3 เท่า)
           if (parsed.valid && !parsed.province) {
             const bandH = Math.round(rawCrop.height * 0.42);
@@ -4956,15 +5218,21 @@
             band.getContext('2d').drawImage(rawCrop, 0, rawCrop.height - bandH, rawCrop.width, bandH, 0, 0, band.width, band.height);
             await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
             const provRes = await state.tesseractWorker.recognize(band);
-            parsed.province = matchThaiProvince(provRes?.data?.text || '') || '';
+            provText = provRes?.data?.text || '';
+            parsed.province = matchThaiProvince(provText) || '';
           }
           if (prep.isRedPlate && parsed.valid && !parsed.plate.includes('-')) parsed.plate = parsed.plate.replace(' ', '-');
+          showProvinceChoices([]);
+          if (parsed.valid) state.lastImages = { color: snapshot(rawCrop), bw: maskSnapshot(prep.binaryMask, prep.width, prep.height), read: parsed.plate };
           if (parsed.valid && !parsed.province) {
-            const count = {};
-            state.logs.forEach((l) => { if (l.province) count[l.province] = (count[l.province] || 0) + 1; });
-            const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-            parsed.province = top ? top[0] : 'ชลบุรี';
+            const sig = imageSignature(prep.binaryMask, prep.width, prep.height);
+            const ranked = rankProvinces(sig, provText);
+            const seen = sig.length >= 3 || provText.replace(/[^ก-ฮ]/g, '').length >= 2;
+            // เติมให้เฉพาะเมื่ออันดับ 1 นำชัด ไม่เช่นนั้นให้เจ้าหน้าที่แตะเลือก
+            parsed.province = seen && ranked[0][1] - ranked[1][1] >= 1.5 ? ranked[0][0] : '';
+            if (!parsed.province) el.manualProvinceInput.value = '';
             provinceGuessed = true;
+            showProvinceChoices(ranked.map((r) => r[0]));
           }
 
           // If camera frame still did not achieve a valid match after all 3 rectification retries, unlock & scan next frame
@@ -5051,7 +5319,8 @@
               sourceMode: state.mode === 'camera' ? `กล้องสด (${state.zoom.current.toFixed(1)}x)` : 'รูปภาพ'
             };
 
-            if (provinceGuessed) el.stageOverlayBadge.textContent = `${parsed.plate} • จังหวัดเป็นค่าคาดเดา โปรดตรวจ`;
+            el.metaLatency.textContent += quadInfo.needsPixelWarp ? ` • ดัดมุมแล้ว ${quadInfo.tiltDeg}°` : quadInfo.rotatedDeg ? ` • หมุนตรงแล้ว ${quadInfo.rotatedDeg}°` : ' • ไม่ได้ดัด';
+            if (provinceGuessed) el.stageOverlayBadge.textContent = `${parsed.plate} • โปรดตรวจหรือแตะเลือกจังหวัด`;
             else if (ocrRes.needsReview) el.stageOverlayBadge.textContent = `โปรดตรวจตัวอักษรก่อนบันทึก: ${parsed.plate}`;
           } else {
             state.isFrameLocked = false;
@@ -5416,8 +5685,19 @@
           if (state.logs.length > 300) state.logs.length = 300;
           saveJson(STORAGE_KEYS.LOGS, state.logs);
 
-          state.syncQueue.push({ action: 'create', record });
-          saveJson(STORAGE_KEYS.QUEUE, state.syncQueue);
+          record.user = auth()?.name || '';
+          const images = state.lastImages ? { color: state.lastImages.color, bw: state.lastImages.bw } : null;
+          state.lastImages = null;
+          const item = { action: 'create', record, images, userToken: auth()?.token };
+          state.syncQueue.push(item);
+          // เก็บภาพรอส่งจนพื้นที่เบราว์เซอร์เต็ม ไม่ลบภาพเก่าทิ้ง
+          try {
+            localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(state.syncQueue));
+          } catch {
+            delete item.images;
+            saveJson(STORAGE_KEYS.QUEUE, state.syncQueue);
+            setTimeout(() => showToast('พื้นที่รอส่งเต็ม รายการนี้ไม่มีภาพ กรุณาต่ออินเทอร์เน็ต'), 2500);
+          }
 
           renderLogs();
           triggerHaptic(35);
@@ -5460,7 +5740,7 @@
             const resp = await fetch(GAS_WEB_APP_URL, {
               method: 'POST',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify(item)
+              body: JSON.stringify({ ...item, token: auth()?.token })
             });
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
 
@@ -5468,6 +5748,7 @@
             if (/^\s*</.test(body)) throw new Error('Server returned HTML, keeping item in queue');
             let resJson = { ok: true };
             try { resJson = JSON.parse(body); } catch {}
+            if (resJson.code === 'auth') showLogin();
             if (resJson && (resJson.ok === false || resJson.status === 'error')) {
               throw new Error(resJson.error || resJson.message || 'Server error');
             }
@@ -5502,13 +5783,15 @@
           await flushSyncQueue();
 
           const cacheBust = Date.now();
-          const resp = await fetch(`${GAS_WEB_APP_URL}?action=list&limit=150&_t=${cacheBust}`, {
-            method: 'GET',
-            cache: 'no-store'
+          const resp = await fetch(GAS_WEB_APP_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'list', token: auth()?.token })
           });
           if (!resp.ok) throw new Error('HTTP ' + resp.status);
           const json = await resp.json();
 
+          if (json.code === 'auth') showLogin();
           if (Array.isArray(json.records)) {
             const pendingRecords = state.logs.filter((l) => !l.synced);
             const seenIds = new Set(pendingRecords.map((l) => l.id));
@@ -5638,6 +5921,7 @@
           const payload = {
             action: actionType,
             adminPin: pin,
+            token: auth()?.token,
             oldPlate: rec.plate,
             oldTimestamp: rec.timestamp,
             record: {
@@ -5682,27 +5966,6 @@
         }
       }
 
-      function exportLogsToCsv() {
-        if (state.logs.length === 0) {
-          showToast('ไม่มีข้อมูลสำหรับส่งออก');
-          return;
-        }
-        const headers = ['Timestamp', 'Plate', 'Province', 'Category', 'Confidence', 'Checkpoint', 'Source', 'RecordID', 'Synced'];
-        const rows = state.logs.map((r) => [
-          r.timestamp, r.plate, r.province || '', r.category, r.confidence, r.checkpoint, r.source, r.id, r.synced ? 'YES' : 'PENDING'
-        ].map((v) => `"${String(v ?? '').replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"`).join(','));
-
-        const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `thai_alpr_logs_${new Date().toISOString().slice(0, 10)}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
 
       /* ========================================================================
          16. EVENT BINDINGS & STARTUP
@@ -5781,7 +6044,13 @@
 
         el.searchLogInput.addEventListener('input', renderLogs);
         el.btnSyncNow.addEventListener('click', () => pullLatestFromSheets(false));
-        el.btnExportCsv.addEventListener('click', exportLogsToCsv);
+        el.btnExportCsv.addEventListener('click', () => exportData('csv'));
+        const imageBtn = el.btnExportCsv.cloneNode(false);
+        imageBtn.id = 'btnExportImages';
+        imageBtn.textContent = 'รายงาน';
+        imageBtn.title = 'ส่งออกรายงานพร้อมภาพ';
+        imageBtn.addEventListener('click', () => exportData('report'));
+        el.btnExportCsv.after(imageBtn);
 
         el.logListContainer.addEventListener('click', (e) => {
           const btn = e.target.closest('[data-edit-id]');
@@ -5854,6 +6123,9 @@
       }
 
       bootstrap();
+      indexedDB.deleteDatabase('alpr_images'); // ลบภาพที่เวอร์ชันก่อนเก็บไว้ในเครื่อง
+      showUserName();
+      if (!auth()) showLogin();
     })();
   </script>
 </body>
