@@ -3208,27 +3208,6 @@
         return out;
       }
 
-      // v15: แสงจ้าบนป้าย -> ลดค่าชดเชยแสงของกล้อง (เฉพาะอุปกรณ์ที่รองรับ)
-      function tuneExposureForGlare(crop) {
-        const track = state.cameraStream?.getVideoTracks()[0];
-        const cap = track?.getCapabilities?.().exposureCompensation;
-        if (!cap || Date.now() - (track.evAt || 0) < 700) return;
-        const c = document.createElement('canvas');
-        c.width = 64; c.height = 48;
-        const g = c.getContext('2d', { willReadFrequently: true });
-        g.drawImage(crop, 0, 0, 64, 48);
-        const d = g.getImageData(0, 0, 64, 48).data;
-        let hot = 0;
-        for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) >= 250) hot++;
-        const ratio = hot / 3072, old = track.ev || 0, step = Math.max(cap.step || 0, 0.33);
-        if (ratio <= 0.1 && ratio >= 0.02) return;
-        const ev = Math.max(cap.min, -2, Math.min(0, old + (ratio > 0.1 ? -step : step)));
-        if (ev === old) return;
-        track.ev = ev; track.evAt = Date.now();
-        const zoom = track.getSettings().zoom;
-        track.applyConstraints({ advanced: [{ exposureCompensation: ev, ...(zoom ? { zoom } : {}) }] }).catch(() => {});
-      }
-
       function preprocessPlateCrop(rawCrop, opts = {}) {
         const otsuScale = typeof opts.otsuScale === 'number' ? opts.otsuScale : 0.95;
         const morphScale = typeof opts.morphScale === 'number' ? opts.morphScale : 0.24;
@@ -5157,7 +5136,9 @@
           }
         }
         for (let attemptIdx = 0; attemptIdx < (state.mode === 'camera' ? 1 : refinementProfiles.length); attemptIdx++) {
-          const profile = refinementProfiles[state.mode === 'camera' ? (state.camPass = (state.camPass || 0) + 1) % refinementProfiles.length : attemptIdx];
+          const profile = state.mode === 'camera'
+            ? refinementProfiles.filter((p) => !p.adaptive)[(state.emptyCamFrames + (state.votes?.length || 0)) % 3]
+            : refinementProfiles[attemptIdx];
           if (attemptIdx === 0) {
             el.stageOverlayBadge.textContent = '2/3 ทำภาพตัดตรง + ตรวจสอบความตรงกัน...';
           } else {
@@ -5413,7 +5394,6 @@
           }
 
           // Step 2: Rectify + Extract Characters ("ภาพตัดตรง+สกัดตัวอักษร") & Iteratively Verify Match ("ตรวจสอบตรงกัน")
-          if (state.mode === 'camera') tuneExposureForGlare(rawCrop);
           const verifiedResult = await verifyRectifiedAndReadOcr(rawCrop, bestBox, isYoloConfirmed);
 
           if (!verifiedResult) {
@@ -5509,23 +5489,26 @@
           const elapsed = Math.round(performance.now() - t0);
 
           // Step 3: Verified Match -> Output Final OCR Reading & Light up Green Status Borders
-          // v15: ยืนยันผลหลายเฟรมก่อนล็อก
+          // v18: ล็อกทันทีแบบ v14 ขอเฟรมยืนยันเฉพาะผลที่น่าสงสัย
           if (parsed.valid) {
             const key = parsed.plate.replace(/\s+/g, '');
             const isMoto = rawCrop.width / rawCrop.height < 1.7;
             const odd = isMoto && !MOTO_PLATE_RE.test(key);
+            const digits = (key.match(/\d+$/) || [''])[0].length;
+            const doubt = odd || !(isConsistent || ocrRes.templateSure) || (isMoto && (digits < 4 || /[ณฌ]/.test(key)));
             if (state.mode === 'camera') {
               const now = Date.now();
-              state.votes = (state.votes || []).filter((v) => now - v.t < 20000).concat({ key, t: now });
-              const need = odd ? 3 : (isMoto || !(isConsistent || ocrRes.templateSure)) ? 2 : 1;
+              state.votes = (state.votes || []).filter((v) => now - v.t < 12000).concat({ key, t: now });
+              const n = state.votes.length;
               const same = state.votes.filter((v) => v.key === key).length;
-              if (same < need && state.votes.length < 5) {
+              const longest = state.votes.every((v) => v.key.length <= key.length);
+              if (doubt && same < 2 && (n < 3 || (!longest && n < 4))) {
                 state.isFrameLocked = false;
                 state.pipelinePhase = 'SCANNING';
-                el.stageOverlayBadge.textContent = `กำลังยืนยัน ${parsed.plate} (${same}/${need}) • ถือกล้องนิ่ง เอียงเล็กน้อยหลบแสง`;
+                el.stageOverlayBadge.textContent = `กำลังยืนยัน ${parsed.plate} • ถือกล้องนิ่ง`;
                 return;
               }
-              if (same < need) isConsistent = false;
+              if (doubt && same < 2) isConsistent = false;
               state.votes = [];
             }
             if (odd) isConsistent = false;
