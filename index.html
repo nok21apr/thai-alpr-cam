@@ -1335,7 +1335,7 @@
 
       <div class="field-group">
         <label class="field-label" for="checkpointInput">จุดตรวจ / ประตูทางเข้า (Checkpoint)</label>
-        <input type="text" id="checkpointInput" class="text-input" placeholder="เช่น Gate-1" maxlength="40" />
+        <input type="text" id="checkpointInput" class="text-input" placeholder="เช่น Gate-1 พนักงาน | ผู้มาติดต่อ" maxlength="40" />
       </div>
 
       <div class="field-group">
@@ -1604,7 +1604,7 @@
       function loadSettings() {
         const saved = loadJson(STORAGE_KEYS.SETTINGS, {});
         return {
-          checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1',
+          checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1 พนักงาน | ผู้มาติดต่อ',
           autoSave: 'manual',
           preferredZoom: typeof saved.preferredZoom === 'number' && saved.preferredZoom >= 1 && saved.preferredZoom <= 5
             ? saved.preferredZoom
