@@ -1604,7 +1604,7 @@
       function loadSettings() {
         const saved = loadJson(STORAGE_KEYS.SETTINGS, {});
         return {
-          checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1',
+          checkpoint: typeof saved.checkpoint === 'string' && saved.checkpoint.trim() ? saved.checkpoint.trim() : 'Gate-1 พนักงาน|ผู้มาติดต่อ',
           autoSave: 'manual',
           preferredZoom: typeof saved.preferredZoom === 'number' && saved.preferredZoom >= 1 && saved.preferredZoom <= 5
             ? saved.preferredZoom
