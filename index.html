@@ -1335,7 +1335,7 @@
 
       <div class="field-group">
         <label class="field-label" for="checkpointInput">จุดตรวจ / ประตูทางเข้า (Checkpoint)</label>
-        <input type="text" id="checkpointInput" class="text-input" placeholder="เช่น Gate-1" maxlength="40" />
+        <input type="text" id="checkpointInput" class="text-input" placeholder="เช่น Gate-1 พนักงาน,ผู้มาติดต่อ" maxlength="40" />
       </div>
 
       <div class="field-group">
@@ -3179,6 +3179,56 @@
         return out;
       }
 
+      // v15: ป้ายมอเตอร์ไซค์ = 1กข 1234 หรือ กขค 123 (อย่างอื่นถือว่าน่าสงสัย)
+      const MOTO_PLATE_RE = /^([1-9][ก-ฮ]{2}|[ก-ฮ]{3})[1-9]\d{0,3}$/;
+
+      // v15: ตัดขาวดำแบบเฉพาะบริเวณ (Sauvola) ทนแสงสะท้อนและเงาบางส่วน
+      function adaptiveMask(gray, w, h) {
+        const W = w + 1, sum = new Float64Array(W * (h + 1)), sq = new Float64Array(W * (h + 1));
+        for (let y = 0; y < h; y++) {
+          let a = 0, b = 0;
+          for (let x = 0; x < w; x++) {
+            const v = gray[y * w + x]; a += v; b += v * v;
+            sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + a;
+            sq[(y + 1) * W + x + 1] = sq[y * W + x + 1] + b;
+          }
+        }
+        const r = Math.max(8, Math.round(Math.min(w, h) * 0.09));
+        const out = new Uint8Array(w * h);
+        for (let y = 0; y < h; y++) {
+          const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+          for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+            const box = (t) => t[y1 * W + x1] - t[y0 * W + x1] - t[y1 * W + x0] + t[y0 * W + x0];
+            const n = (y1 - y0) * (x1 - x0), m = box(sum) / n;
+            const sd = Math.sqrt(Math.max(0, box(sq) / n - m * m));
+            out[y * w + x] = gray[y * w + x] < m * (1 + 0.16 * (sd / 64 - 1)) ? 1 : 0;
+          }
+        }
+        return out;
+      }
+
+      // v15: แสงจ้าบนป้าย -> ลดค่าชดเชยแสงของกล้อง (เฉพาะอุปกรณ์ที่รองรับ)
+      function tuneExposureForGlare(crop) {
+        const track = state.cameraStream?.getVideoTracks()[0];
+        const cap = track?.getCapabilities?.().exposureCompensation;
+        if (!cap || Date.now() - (track.evAt || 0) < 700) return;
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 48;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(crop, 0, 0, 64, 48);
+        const d = g.getImageData(0, 0, 64, 48).data;
+        let hot = 0;
+        for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) >= 250) hot++;
+        const ratio = hot / 3072, old = track.ev || 0, step = Math.max(cap.step || 0, 0.33);
+        if (ratio <= 0.1 && ratio >= 0.02) return;
+        const ev = Math.max(cap.min, -2, Math.min(0, old + (ratio > 0.1 ? -step : step)));
+        if (ev === old) return;
+        track.ev = ev; track.evAt = Date.now();
+        const zoom = track.getSettings().zoom;
+        track.applyConstraints({ advanced: [{ exposureCompensation: ev, ...(zoom ? { zoom } : {}) }] }).catch(() => {});
+      }
+
       function preprocessPlateCrop(rawCrop, opts = {}) {
         const otsuScale = typeof opts.otsuScale === 'number' ? opts.otsuScale : 0.95;
         const morphScale = typeof opts.morphScale === 'number' ? opts.morphScale : 0.24;
@@ -3249,6 +3299,13 @@
         const binaryMask = new Uint8Array(total);
         for (let i = 0; i < total; i++) {
           binaryMask[i] = grayWarm[i] < otsuT * otsuScale ? 1 : 0;
+        }
+
+        if (opts.adaptive) {
+          const local = adaptiveMask(rawGray, targetW, targetH);
+          for (let y = 0; y < targetH; y++) {
+            binaryMask.set(local.subarray(y * targetW, (y + 1) * targetW), (y + quietPad) * w + quietPad);
+          }
         }
 
         removePerimeterFramesOnly(binaryMask, w, h, quietPad);
@@ -5065,9 +5122,10 @@
        */
       async function verifyRectifiedAndReadOcr(rawCrop, bestBox, isYoloConfirmed) {
         const refinementProfiles = [
-          { otsuScale: 0.95, morphScale: 0.24, label: 'รอบที่ 1/3' },
-          { otsuScale: 0.86, morphScale: 0.18, label: 'รอบที่ 2/3' },
-          { otsuScale: 1.04, morphScale: 0.30, label: 'รอบที่ 3/3' }
+          { otsuScale: 0.95, morphScale: 0.24, label: 'รอบที่ 1/4' },
+          { otsuScale: 0.95, morphScale: 0.24, adaptive: true, label: 'รอบลดแสงสะท้อน' },
+          { otsuScale: 0.86, morphScale: 0.18, label: 'รอบที่ 2/4' },
+          { otsuScale: 1.04, morphScale: 0.30, label: 'รอบที่ 3/4' }
         ];
 
         let bestAttempt = null;
@@ -5085,17 +5143,14 @@
           }
         }
         for (let attemptIdx = 0; attemptIdx < (state.mode === 'camera' ? 1 : refinementProfiles.length); attemptIdx++) {
-          const profile = refinementProfiles[state.mode === 'camera' ? state.emptyCamFrames % 3 : attemptIdx];
+          const profile = refinementProfiles[state.mode === 'camera' ? (state.camPass = (state.camPass || 0) + 1) % refinementProfiles.length : attemptIdx];
           if (attemptIdx === 0) {
             el.stageOverlayBadge.textContent = '2/3 ทำภาพตัดตรง + ตรวจสอบความตรงกัน...';
           } else {
             el.stageOverlayBadge.textContent = `ไม่ตรงกัน • วิเคราะห์ภาพตัดตรงซ้ำ (${profile.label})...`;
           }
 
-          const prep = preprocessPlateCrop(rawCrop, {
-            otsuScale: profile.otsuScale,
-            morphScale: profile.morphScale
-          });
+          const prep = preprocessPlateCrop(rawCrop, profile);
 
           // Update "ภาพดัดตรง + สกัดตัวอักษร" canvas on each pass so user sees the live refinement
           el.cropBinaryCanvas.width = prep.width;
@@ -5142,10 +5197,11 @@
             (ocrRes.consensusCount >= 2 || (ocrRes.ocrConf >= 85 && !ocrRes.parsed.partial)) &&
             (ocrRes.parsed.province || ocrRes.sharedProvince || isYoloConfirmed)
           );
-          const isConsistent = matchesGrayCrop || matchesMultiPass;
+          const oddMoto = Boolean(rawCrop.width / rawCrop.height < 1.7 && normBinaryPlate && !MOTO_PLATE_RE.test(normBinaryPlate));
+          const isConsistent = !oddMoto && (matchesGrayCrop || matchesMultiPass);
 
           const score =
-            (isConsistent ? 2000 : 0) +
+            (isConsistent ? 2000 : 0) - (oddMoto ? 700 : 0) +
             (matchesGrayCrop ? 600 : 0) +
             (ocrRes.parsed.valid ? 1000 : 0) +
             (ocrRes.parsed.score || 0) * 2 +
@@ -5343,6 +5399,7 @@
           }
 
           // Step 2: Rectify + Extract Characters ("ภาพตัดตรง+สกัดตัวอักษร") & Iteratively Verify Match ("ตรวจสอบตรงกัน")
+          if (state.mode === 'camera') tuneExposureForGlare(rawCrop);
           const verifiedResult = await verifyRectifiedAndReadOcr(rawCrop, bestBox, isYoloConfirmed);
 
           if (!verifiedResult) {
@@ -5438,6 +5495,28 @@
           const elapsed = Math.round(performance.now() - t0);
 
           // Step 3: Verified Match -> Output Final OCR Reading & Light up Green Status Borders
+          // v15: ยืนยันผลหลายเฟรมก่อนล็อก
+          if (parsed.valid) {
+            const key = parsed.plate.replace(/\s+/g, '');
+            const isMoto = rawCrop.width / rawCrop.height < 1.7;
+            const odd = isMoto && !MOTO_PLATE_RE.test(key);
+            if (state.mode === 'camera') {
+              const now = Date.now();
+              state.votes = (state.votes || []).filter((v) => now - v.t < 20000).concat({ key, t: now });
+              const need = odd ? 3 : (isMoto || !(isConsistent || ocrRes.templateSure)) ? 2 : 1;
+              const same = state.votes.filter((v) => v.key === key).length;
+              if (same < need && state.votes.length < 5) {
+                state.isFrameLocked = false;
+                state.pipelinePhase = 'SCANNING';
+                el.stageOverlayBadge.textContent = `กำลังยืนยัน ${parsed.plate} (${same}/${need}) • ถือกล้องนิ่ง เอียงเล็กน้อยหลบแสง`;
+                return;
+              }
+              if (same < need) isConsistent = false;
+              state.votes = [];
+            }
+            if (odd) isConsistent = false;
+          }
+
           setDetectionVisualStatus(parsed.valid && isConsistent ? 'green' : 'amber', parsed.badgeClass || '');
 
           el.detectedPlateText.textContent = parsed.plate;
