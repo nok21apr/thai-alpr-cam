@@ -2416,27 +2416,6 @@
         return { x: best.x1 * k, y: best.y1 * k, w: best.w * k, h: best.h * k, conf: 0.6, classId: 0 };
       }
 
-      function isTailLight(source, b) {
-        const c = document.createElement('canvas');
-        c.width = 96; c.height = 64;
-        const g = c.getContext('2d', { willReadFrequently: true });
-        g.drawImage(source, b.x, b.y, b.w, b.h, 0, 0, 96, 64);
-        const d = g.getImageData(0, 0, 96, 64).data;
-        let red = 0, sum = 0;
-        for (let i = 0; i < d.length; i += 4) {
-          if (d[i] > 70 && d[i] > d[i + 1] * 1.7 && d[i] > d[i + 2] * 1.5) { red++; sum += d[i]; }
-        }
-        if (red < 96 * 64 * 0.45) return false;
-        const t = (sum / red) * 0.6;
-        let busy = 0;
-        for (let y = 8; y < 56; y++) {
-          let n = 0;
-          for (let x = 11; x < 86; x++) if ((d[(y * 96 + x) * 4] < t) !== (d[(y * 96 + x - 1) * 4] < t)) n++;
-          if (n >= 6) busy++;
-        }
-        return busy < 10;
-      }
-
       async function detectPlateRegions(sourceEl, srcW, srcH, mode) {
         if (state.ortSession) {
           try {
@@ -2447,9 +2426,8 @@
               8000,
               'YOLO inference timeout'
             );
-            const plates = yoloBoxes.filter((b) => !isTailLight(sourceEl, b));
-            if (plates.length > 0) {
-              return { boxes: plates, detector: state.ortModelSource, isYoloConfirmed: true };
+            if (yoloBoxes.length > 0) {
+              return { boxes: yoloBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             }
             // รอบสอง: ย่อภาพครึ่งหนึ่งบนพื้นเทา ช่วยจับป้ายที่อยู่ใกล้จนใหญ่เต็มภาพ
             if (mode === 'camera' && state.emptyCamFrames % 3 !== 2) {
@@ -2466,10 +2444,10 @@
                 const x = Math.max(0, (b.x - srcW / 4) * 2), y = Math.max(0, (b.y - srcH / 4) * 2);
                 return { ...b, x, y, w: Math.min(srcW - x, b.w * 2), h: Math.min(srcH - y, b.h * 2) };
               })
-              .filter((b) => b.w > 0 && b.h > 0 && !isTailLight(sourceEl, b));
+              .filter((b) => b.w > 0 && b.h > 0);
             if (farBoxes.length) return { boxes: farBoxes, detector: state.ortModelSource, isYoloConfirmed: true };
             const redBox = detectRedPlate(sourceEl, srcW, srcH);
-            if (redBox && !isTailLight(sourceEl, redBox)) return { boxes: [redBox], detector: 'ตรวจจับสีป้ายแดง', isYoloConfirmed: true };
+            if (redBox) return { boxes: [redBox], detector: 'ตรวจจับสีป้ายแดง', isYoloConfirmed: true };
             if (mode === 'camera') {
               return { boxes: [], detector: state.ortModelSource, isYoloConfirmed: false };
             }
@@ -3199,34 +3177,6 @@
           }
         }
         return out;
-      }
-
-      async function readProvinceBand(rawCrop, prep) {
-        const w = prep.width, h = prep.height;
-        let src = rawCrop, sx = 0, sw = rawCrop.width, y0 = rawCrop.height * 0.58, y1 = rawCrop.height;
-        if (rawCrop.width / rawCrop.height < 1.7) {
-          const rows = segmentPlateTextRows(prep.binaryMask, w, h).filter((r) => r.y2 - r.y1 >= h * 0.16);
-          const top = rows.find((r) => (r.y1 + r.y2) / 2 < h * 0.42);
-          const bot = rows.find((r) => (r.y1 + r.y2) / 2 > h * 0.58);
-          y0 = top ? top.y2 : h * 0.38;
-          y1 = bot ? bot.y1 : h * 0.66;
-          if (y1 - y0 < h * 0.1) { y0 = h * 0.38; y1 = h * 0.66; }
-          src = prep.binCanvas; sx = w * 0.1; sw = w * 0.8;
-        }
-        let text = '';
-        await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
-        for (const k of [3, 2, 4]) {
-          const c = document.createElement('canvas');
-          c.width = Math.round(sw * k) + 40; c.height = Math.round((y1 - y0) * k) + 40;
-          const g = c.getContext('2d');
-          g.fillStyle = '#fff';
-          g.fillRect(0, 0, c.width, c.height);
-          g.drawImage(src, sx, y0, sw, y1 - y0, 20, 20, c.width - 40, c.height - 40);
-          text = (await state.tesseractWorker.recognize(c))?.data?.text || '';
-          if (matchThaiProvince(text)) break;
-        }
-        await state.tesseractWorker.setParameters({ tessedit_pageseg_mode: '6' });
-        return text;
       }
 
       function preprocessPlateCrop(rawCrop, opts = {}) {
@@ -5421,10 +5371,6 @@
             const provRes = await state.tesseractWorker.recognize(band);
             provText = provRes?.data?.text || '';
             parsed.province = matchThaiProvince(provText) || '';
-          }
-          // v24: ป้ายมอเตอร์ไซค์ จังหวัดอยู่แถวกลาง (ทำเฉพาะเมื่อยังไม่ได้จังหวัด)
-          if (parsed.valid && !parsed.province && rawCrop.width / rawCrop.height < 1.7) {
-            parsed.province = matchThaiProvince(await readProvinceBand(rawCrop, prep)) || '';
           }
           if (prep.isRedPlate && parsed.valid && !parsed.plate.includes('-')) parsed.plate = parsed.plate.replace(' ', '-');
           showProvinceChoices([]);
